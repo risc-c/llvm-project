@@ -1,0 +1,52 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed -E 's/\b(MOV|LD|ADDI|XOR|ST)\b/\132/g; s/s16/s32/g; s/, 2 ::/, 4 ::/g; s/, -6$/, -12/' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s
+# RUN: sed 's/, -6$/, -128/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed '/^    BNEZ/i\    ST $r2, $r3, 0' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed '/^    BNEZ/i\    $r4 = ADDI $r4, 1' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+
+# Carry the original pointer through a reverse scan with two loads. Both
+# the last address and its successor are observable after the loop.
+# CHECK-LABEL: name: reverse_scan
+# CHECK: bb.0:
+# CHECK-NOT: MOV
+# CHECK: bb.1:
+# CHECK: $r0 = LD{{(32)?}} {{.*}}$r2, 0
+# CHECK-NEXT: {{.*}}$r1 = LD{{(32)?}} {{.*}}$r2, {{(2|4)}}
+# CHECK-NEXT: {{.*}}$r0 = XOR
+# CHECK-NEXT: {{.*}}$r2 = ADDI{{(32)?}} {{.*}}$r2, -{{(6|12)}}
+# CHECK-NEXT: BNEZ %bb.1
+# CHECK: bb.2:
+# CHECK: $r4 = MOV{{(32)?}} {{.*}}$r2
+# CHECK-NEXT: $r2 = ADDI{{(32)?}} {{.*}}$r2, {{(6|12)}}
+# CHECK-NEXT: ST
+# KEEP-LABEL: name: reverse_scan
+# KEEP: bb.1:
+# KEEP: $r2 = MOV {{.*}}$r4
+# KEEP: $r4 = ADDI
+# KEEP: BNEZ %bb.1
+---
+name: reverse_scan
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r2, $r3, $s7
+    successors: %bb.1
+    renamable $r4 = MOV renamable $r2
+    $r3 = ADDI $r3, 2
+  bb.1:
+    liveins: $r3, $r4, $s7
+    successors: %bb.1(0x70000000), %bb.2(0x10000000)
+    renamable $r0 = LD $r4, 0 :: (load (s16))
+    renamable $r2 = MOV renamable $r4
+    renamable $r1 = LD renamable $r4, 2 :: (load (s16))
+    $r0 = XOR $r1, $r0
+    renamable $r4 = ADDI renamable $r4, -6
+    BNEZ %bb.1, implicit $r0
+  bb.2:
+    liveins: $r2, $r3, $r4, $s7
+    ST $r2, $r3, 0
+    ST $r4, $r3, 4
+    RETS implicit $s7
+...

@@ -3,6 +3,9 @@
 # RUN: %python %t/generate.py > %t/input.mir
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=prolog-epilog -verify-machineinstrs %t/input.mir -o - \
 # RUN:   | FileCheck %s
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=prolog-epilog -verify-machineinstrs %t/input.mir -o - \
+# RUN:   -disable-branch-fold -disable-block-placement -disable-tail-duplicate \
+# RUN:   | FileCheck %s --check-prefix=EMPTY
 # RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -start-before=prolog-epilog -verify-machineinstrs -filetype=obj \
 # RUN:   %t/input.mir -o %t/test.o
 
@@ -12,6 +15,13 @@
 # CHECK: jalr s0,
 # CHECK-NOT: addi r7
 # CHECK: ret s7
+
+# An empty branch target still has a label for range checking.
+# EMPTY-LABEL: empty_target:
+# EMPTY-NOT: addi r7
+# EMPTY: jalr s0,
+# EMPTY-NOT: addi r7
+# EMPTY: ret s7
 
 # A far branch with all scratch registers live still needs its stack slot.
 # CHECK-LABEL: used_frame:
@@ -23,8 +33,8 @@
 # CHECK: ret s7
 
 #--- generate.py
-for used in (False, True):
-    name = 'used_frame' if used else 'unused_frame'
+for name in ('unused_frame', 'empty_target', 'used_frame'):
+    used = name == 'used_frame'
     live = ', '.join(f'$r{i}' for i in range(7)) if used else '$r1'
     print(f'''---
 name: {name}
@@ -36,14 +46,26 @@ body: |
     liveins: $r0, {live}, $s7
     BNEZ %bb.2, implicit $r0
   bb.1:
-    successors: %bb.2
+    successors: {'%bb.4, %bb.3' if name == 'empty_target' else '%bb.2'}
     liveins: {live}, $s7''')
+    if name == 'empty_target':
+        print('    $r0 = MOV32 $r1')
     # Do not use ADDI padding: native immediate-chain folding can collapse it
     # and accidentally turn this into a short-branch test.
     for _ in range(140):
         print('    $r1 = XORI32 $r1, 1')
-    print(f'''    JMP8 %bb.2
-  bb.2:
+    if name == 'empty_target':
+        print('''    BNEZ %bb.3, implicit $r0
+  bb.4:
+    successors: %bb.3
+    liveins: $r1, $s7
+    $r1 = XORI32 $r1, 1
+  bb.3:
+    successors: %bb.2
+    liveins: $r1, $s7''')
+    else:
+        print('    JMP8 %bb.2')
+    print(f'''  bb.2:
     liveins: {live}, $s7
     RETS implicit $s7, {', '.join('implicit '+r for r in live.split(', '))}
 ...''')

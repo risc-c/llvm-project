@@ -10,6 +10,8 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/SimplifyQuery.h"
+#include "llvm/Analysis/TargetLibraryInfo.h"
+#include "llvm/Analysis/TypeBasedAliasAnalysis.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/ConstantRange.h"
 #include "llvm/IR/Constants.h"
@@ -1069,6 +1071,225 @@ static bool splitConstantReturns(Function &F) {
 }
 
 namespace {
+// Return the pointer tested on the non-null edge, independent of branch
+// polarity. Both traversals must stop at the very same sentinel.
+static Value *nonNullEdge(BasicBlock *From, BasicBlock *To) {
+  auto *Br = dyn_cast<CondBrInst>(From->getTerminator());
+  if (!Br)
+    return nullptr;
+  auto *Cmp = dyn_cast<ICmpInst>(Br->getCondition());
+  if (!Cmp || !Cmp->isEquality() ||
+      Br->getSuccessor(Cmp->getPredicate() == ICmpInst::ICMP_EQ) != To)
+    return nullptr;
+  for (unsigned I : {0u, 1u})
+    if (isa<ConstantPointerNull>(Cmp->getOperand(I)))
+      return Cmp->getOperand(1 - I);
+  return nullptr;
+}
+
+// Keep the actual pointer provenance and address space, not just a
+// numerical base+offset identity recovered through casts or ptrmask.
+static PHINode *linkBase(LoadInst &Load, int64_t &Offset) {
+  Value *P = Load.getPointerOperand();
+  const DataLayout &DL = Load.getDataLayout();
+  APInt Sum(DL.getIndexSizeInBits(0), 0);
+  while (auto *GEP = dyn_cast<GetElementPtrInst>(P)) {
+    if (!GEP->isInBounds() || !GEP->accumulateConstantOffset(DL, Sum))
+      return nullptr;
+    P = GEP->getPointerOperand();
+  }
+  Offset = Sum.getSExtValue();
+  return dyn_cast<PHINode>(P);
+}
+
+// Fuse a read-only prefix walk with a following traversal which rewires
+// each link to the previous node. Stop *before* the matching node and let
+// the existing second loop finish the suffix with the accumulated prefix.
+// This also handles reverse-append: the initial predecessor needn't be null.
+static bool fuseLinkWalk(Loop &Update, const LoopInfo &LI,
+                         const DominatorTree &DT) {
+  BasicBlock *Body = Update.getHeader(), *Entry = Update.getLoopPreheader();
+  auto *Next = dyn_cast_or_null<LoadInst>(nonNullEdge(Body, Body));
+  if (Update.getNumBlocks() != 1 || !Entry || !Next ||
+      Next->getParent() != Body || !Next->isSimple() ||
+      !Next->getType()->isPointerTy() ||
+      Next->getType()->getPointerAddressSpace() ||
+      Next->getPointerAddressSpace())
+    return false;
+  Function &F = *Body->getParent();
+  const DataLayout &DL = F.getDataLayout();
+  Align Word(DL.getPointerSize());
+  int64_t Offset;
+  auto *Node = linkBase(*Next, Offset);
+  if (!Node || Node->getParent() != Body || Node->getNumIncomingValues() != 2 ||
+      Node->getIncomingValueForBlock(Body) != Next || Next->getAlign() < Word ||
+      NullPointerIsDefined(&F))
+    return false;
+  StoreInst *Write = nullptr;
+  for (Instruction &I : *Body) {
+    if (I.hasMetadata(LLVMContext::MD_invariant_group) ||
+        I.hasMetadata(LLVMContext::MD_invariant_load))
+      return false;
+    if (&I != Node && llvm::any_of(I.users(), [&](User *U) {
+          return !Update.contains(cast<Instruction>(U));
+        }))
+      return false;
+    if (auto *S = dyn_cast<StoreInst>(&I)) {
+      if (Write || !S->isSimple() ||
+          S->getPointerOperand() != Next->getPointerOperand() ||
+          !Next->comesBefore(S) || S->getAlign() < Word)
+        return false;
+      Write = S;
+    } else if (&I != Next &&
+               !isa<PHINode, GetElementPtrInst, ICmpInst, CondBrInst>(I))
+      return false;
+  }
+  auto *Prev = Write ? dyn_cast<PHINode>(Write->getValueOperand()) : nullptr;
+  if (!Prev || Prev->getParent() != Body ||
+      Prev->getIncomingValueForBlock(Body) != Node || !Prev->hasOneUse() ||
+      !llvm::hasNItems(Body->phis(), 2))
+    return false;
+  auto *Done = Update.getUniqueExitBlock();
+  if (!Done || Done->isEHPad() || Done->hasAddressTaken())
+    return false;
+  Value *Start = Node->getIncomingValueForBlock(Entry);
+  Value *Seed = Prev->getIncomingValueForBlock(Entry);
+  // The guard can have been eliminated when the search already proves
+  // the head non-null. In that case introduce the missing empty-suffix edge.
+  BasicBlock *Join = Entry;
+  if (Entry->size() == 1 && Entry->getSinglePredecessor() &&
+      nonNullEdge(Entry->getSinglePredecessor(), Entry) == Start)
+    Join = Entry->getSinglePredecessor();
+  bool Guarded = Join != Entry;
+  if (!isa<UncondBrInst>(Entry->getTerminator()) || Entry->hasAddressTaken() ||
+      Entry->isEHPad() || Join == Done || Join->hasAddressTaken() ||
+      Join->isEHPad() ||
+      (Guarded && !llvm::is_contained(successors(Join), Done)))
+    return false;
+  for (auto &I : *Join)
+    if (!isa<PHINode, ICmpInst, CondBrInst, UncondBrInst>(I))
+      return false;
+  // A new bypass edge means Body no longer dominates Done. Only the
+  // existing Body -> Done PHI operands may refer to this definition.
+  for (Use &U : Node->uses()) {
+    auto *I = cast<Instruction>(U.getUser());
+    if (!Update.contains(I) && (!isa<PHINode>(I) || I->getParent() != Done ||
+                                cast<PHINode>(I)->getIncomingBlock(U) != Body))
+      return false;
+  }
+  for (auto &P : Done->phis()) {
+    Value *V = P.getIncomingValueForBlock(Body);
+    if (Guarded && P.getIncomingValueForBlock(Join) != (V == Node ? Seed : V))
+      return false;
+  }
+
+  // Only type-based disambiguation is used: a same-iteration no-alias
+  // result on two SSA addresses is not a proof across arbitrary iterations.
+  TargetLibraryInfoImpl Impl(F.getParent()->getTargetTriple());
+  TargetLibraryInfo TLI(Impl, &F);
+  TypeBasedAAResult Types(F.hasFnAttribute(Attribute::SanitizeType));
+  AAResults AA(TLI);
+  AA.addAAResult(Types);
+  struct Prefix {
+    BasicBlock *Head, *Latch, *Init;
+    PHINode *Cursor;
+    LoadInst *Link;
+  };
+  SmallVector<Prefix, 2> Walks;
+  for (auto *Pred : predecessors(Join)) {
+    auto *Search = LI.getLoopFor(Pred);
+    if (!Search || Search->getNumBlocks() != 2 || !isMustProgress(Search) ||
+        Search->getUniqueExitBlock() != Join || !Search->getLoopLatch() ||
+        !Search->getLoopPredecessor())
+      return false;
+    BasicBlock *Head = Search->getHeader(), *Latch = Search->getLoopLatch();
+    if (Pred != Head)
+      continue;
+    BasicBlock *Init = Search->getLoopPredecessor();
+    auto *Link = dyn_cast_or_null<LoadInst>(nonNullEdge(Latch, Head));
+    if (!Link || Link->getParent() != Latch || !Link->isSimple() ||
+        Link->getType() != Next->getType() || Link->getPointerAddressSpace() ||
+        Link->getAlign() < Word || Latch->getSinglePredecessor() != Head ||
+        !isa<CondBrInst>(Head->getTerminator()) ||
+        !llvm::hasSingleElement(Head->phis()) ||
+        (isa<Instruction>(Seed) &&
+         !DT.dominates(cast<Instruction>(Seed), Init->getTerminator())))
+      return false;
+    auto &Cursor = *Head->phis().begin();
+    int64_t LinkOffset;
+    if (Cursor.getNumIncomingValues() != 2 ||
+        Cursor.getIncomingValueForBlock(Init) != Start ||
+        Cursor.getIncomingValueForBlock(Latch) != Link ||
+        linkBase(*Link, LinkOffset) != &Cursor || LinkOffset != Offset)
+      return false;
+    // The only carried state is the cursor. Revisiting a node before a
+    // match would repeat this pure predicate forever, contrary to
+    // mustprogress. Distinct naturally aligned links cannot overlap.
+    for (auto *BB : Search->blocks())
+      for (Instruction &I : *BB) {
+        if (I.hasMetadata(LLVMContext::MD_invariant_group) ||
+            I.hasMetadata(LLVMContext::MD_invariant_load))
+          return false;
+        if (&I == &Cursor || &I == Link || isa<CondBrInst>(I))
+          continue;
+        // Exclude freeze, FP (including nondeterministic NaN payloads),
+        // and any operation that can vary independently on a revisit.
+        if (!I.getType()->isIntOrPtrTy() ||
+            (I.getType()->isPointerTy() &&
+             I.getType()->getPointerAddressSpace()) ||
+            !llvm::all_of(I.operands(), [](Value *V) {
+              return V->getType()->isIntOrPtrTy() &&
+                     (!V->getType()->isPointerTy() ||
+                      !V->getType()->getPointerAddressSpace()) &&
+                     !isa<UndefValue>(V);
+            }))
+          return false;
+        if (auto *Read = dyn_cast<LoadInst>(&I)) {
+          if (!Read->isSimple() || Read->getPointerAddressSpace() ||
+              !AA.isNoAlias(MemoryLocation::get(Read),
+                            MemoryLocation::get(Write)))
+            return false;
+        } else if (!isa<GetElementPtrInst, ICmpInst, BinaryOperator, CastInst,
+                        SelectInst>(I) ||
+                   !isSafeToSpeculativelyExecute(&I))
+          return false;
+      }
+    Walks.push_back({Head, Latch, Init, &Cursor, Link});
+  }
+  if (Walks.empty() || pred_size(Join) != 2 * Walks.size())
+    return false;
+  IRBuilder<> B(&*Join->getFirstInsertionPt());
+  auto *Rest = B.CreatePHI(Node->getType(), 2 * Walks.size(), "walk.rest");
+  auto *PrefixEnd = B.CreatePHI(Node->getType(), 2 * Walks.size(), "walk.last");
+  for (auto [Head, Latch, Init, Cursor, Link] : Walks) {
+    B.SetInsertPoint(&Head->front());
+    auto *Prior = B.CreatePHI(Node->getType(), 2, "walk.prev");
+    Prior->addIncoming(Seed, Init);
+    Prior->addIncoming(Cursor, Latch);
+    B.SetInsertPoint(Latch->getTerminator());
+    B.CreateAlignedStore(Prior, Link->getPointerOperand(), Word);
+    Rest->addIncoming(Cursor, Head);
+    Rest->addIncoming(
+        ConstantPointerNull::get(cast<PointerType>(Node->getType())), Latch);
+    PrefixEnd->addIncoming(Prior, Head);
+    PrefixEnd->addIncoming(Cursor, Latch);
+  }
+  Node->setIncomingValueForBlock(Entry, Rest);
+  Prev->setIncomingValueForBlock(Entry, PrefixEnd);
+  for (auto &P : Done->phis()) {
+    Value *V = P.getIncomingValueForBlock(Body);
+    if (!Guarded)
+      P.addIncoming(V == Node ? PrefixEnd : V, Join);
+    else if (V == Node)
+      P.setIncomingValueForBlock(Join, PrefixEnd);
+  }
+  Instruction *Old = Join->getTerminator();
+  B.SetInsertPoint(Old);
+  B.CreateCondBr(B.CreateIsNull(Rest), Done, Guarded ? Entry : Body);
+  Old->eraseFromParent();
+  return true;
+}
+
 static bool prepare(Function &F) {
   bool Changed = simplifyUnsignedSquareOverflow(F);
   Changed |= widenNarrowRangeChecks(F);
@@ -1076,6 +1297,16 @@ static bool prepare(Function &F) {
   // Build loop analyses after store sinking and do CFG rewrites last.
   DominatorTree DT(F);
   LoopInfo LI(DT);
+  if (!F.hasOptSize() && !F.hasFnAttribute(Attribute::Cold)) {
+    for (Loop *L : LI.getLoopsInPreorder())
+      if (fuseLinkWalk(*L, LI, DT)) {
+        Changed = true;
+        LI.releaseMemory();
+        DT.recalculate(F);
+        LI.analyze(DT);
+        break;
+      }
+  }
   auto *NativeTy = F.getDataLayout().getIntPtrType(F.getContext());
   for (BasicBlock &BB : F)
     Changed |= useSignedLoadForBranch(BB, NativeTy);

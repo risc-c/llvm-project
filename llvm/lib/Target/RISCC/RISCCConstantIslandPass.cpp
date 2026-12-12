@@ -615,6 +615,15 @@ class RISCCConstantIslands {
     return Offset + Padding;
   }
 
+  // Empty forwarding blocks still have an aligned label address, even
+  // when the transformation removes their last instruction.
+  bool branchFits(const MachineInstr &MI, const MachineBasicBlock *Dest) const {
+    return MI.getParent()->sameSection(Dest) && BlockOffsets.contains(Dest) &&
+           TII.isBranchOffsetInRange(MI.getOpcode(),
+                                     int64_t(BlockOffsets.lookup(Dest)) -
+                                         Offsets.lookup(&MI));
+  }
+
   unsigned computeOffsets(const SmallPtrSetImpl<MachineInstr *> *Skip = nullptr,
                           const PoolPacking *Packing = nullptr,
                           const PackingLayout *Cached = nullptr) {
@@ -908,13 +917,8 @@ class RISCCConstantIslands {
       if (!inRange(*Use.MI, *Target(Use)))
         return false;
     for (auto [MI, Dest] : Layout.Branches)
-      if (!Packing.RemovedJumps.contains(MI))
-        // Empty forwarding blocks still have an aligned label address.
-        if (!MI->getParent()->sameSection(Dest) ||
-            !TII.isBranchOffsetInRange(MI->getOpcode(),
-                                       int64_t(BlockOffsets.lookup(Dest)) -
-                                           Offsets.lookup(MI)))
-          return false;
+      if (!Packing.RemovedJumps.contains(MI) && !branchFits(*MI, Dest))
+        return false;
     return true;
   }
 
@@ -1444,12 +1448,7 @@ class RISCCConstantIslands {
             for (MachineInstr &MI : MBB)
               if (!Removed.contains(&MI))
                 if (auto *Dest = TII.getBranchDestBlock(MI))
-                  Fits &= !Dest->empty() &&
-                          MBB.getSectionID() == Dest->getSectionID() &&
-                          TII.isBranchOffsetInRange(
-                              MI.getOpcode(),
-                              int64_t(Offsets.lookup(&Dest->front())) -
-                                  Offsets.lookup(&MI));
+                  Fits &= branchFits(MI, Dest);
           if (Fits) {
             Victim = Entry;
             Replacement = Other;
@@ -1519,10 +1518,7 @@ class RISCCConstantIslands {
     for (MachineBasicBlock &MBB : *MF)
       for (MachineInstr &MI : MBB)
         if (auto *Dest = TII.getBranchDestBlock(MI))
-          Fits &= !Dest->empty() && MBB.getSectionID() == Dest->getSectionID() &&
-                  TII.isBranchOffsetInRange(
-                      MI.getOpcode(), int64_t(Offsets.lookup(&Dest->front())) -
-                                          Offsets.lookup(&MI));
+          Fits &= branchFits(MI, Dest);
     if (!Fits) {
       computeOffsets();
       return false;

@@ -1,0 +1,64 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed -E 's/\b(MOV|LD|ADDI|XOR|ST|ANDI)\b/\132/g; s/s16/s32/g' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s
+# RUN: sed '/^  bb.3:/,+1s/liveins: /liveins: $r5, /; /^  bb.3:/,+3s/ST $r2/ST $r5/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/XOR renamable $r0, renamable $r4/ADDI renamable $r0, 7/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed '/^    renamable $r4 = MOV/i\    ST $r2, $r3, 0' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+
+# Both values are observable on a header exit, but only the most recent
+# one on a latch exit. The latch need not store to the chain it traverses.
+# CHECK-LABEL: name: history
+# CHECK: bb.0:
+# CHECK: $r2 = MOV{{(32)?}} {{.*}}$r5
+# CHECK: $r4 = ANDI
+# CHECK: bb.1:
+# CHECK: [[TMP:\$r[0-6]]] = LD{{(32)?}} {{.*}}$r0, 8
+# CHECK-NEXT: {{.*}}$r5 = MOV{{(32)?}} {{.*}}$r2
+# CHECK-NEXT: {{.*}}[[TMP]] = ADDI
+# CHECK-NEXT: {{.*}}[[TMP]] = LD{{(32)?}} {{.*}}[[TMP]], 0
+# CHECK-NEXT: {{.*}}$r2 = MOV{{(32)?}} {{.*}}$r0
+# CHECK-NEXT: {{.*}}$r0 = XOR{{(32)?}} {{.*}}[[TMP]], {{.*}}$r4
+# CHECK: bb.2:
+# CHECK-NOT: MOV
+# CHECK: BNEZ %bb.1
+# KEEP-LABEL: name: history
+# KEEP: bb.1:
+# KEEP: $r2 = MOV {{.*}}$r0
+# KEEP: bb.2:
+# KEEP: $r5 = MOV {{.*}}$r2
+---
+name: history
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r0, $r3, $r5, $s7
+    successors: %bb.1
+  bb.1:
+    liveins: $r0, $r3, $r5, $s7
+    successors: %bb.2(0x70000000), %bb.4(0x10000000)
+    renamable $r2 = MOV renamable $r0
+    renamable $r0 = LD $r0, 8 :: (load (s16))
+    renamable $r0 = ADDI renamable $r0, 6
+    renamable $r0 = LD renamable $r0, 0 :: (load (s16))
+    renamable $r4 = MOV renamable $r3
+    renamable $r4 = ANDI renamable $r4, 63
+    $r0 = XOR renamable $r0, renamable $r4
+    BEQZ %bb.4, implicit $r0
+  bb.2:
+    liveins: $r2, $r3, $r5, $s7
+    successors: %bb.1(0x70000000), %bb.3(0x10000000)
+    renamable $r0 = LD renamable $r2, 4 :: (load (s16))
+    ST $r5, $r3, 0
+    renamable $r5 = MOV renamable $r2
+    BNEZ %bb.1, implicit $r0
+  bb.3:
+    liveins: $r2, $r3, $s7
+    ST $r2, $r3, 4
+    RETS implicit $s7
+  bb.4:
+    liveins: $r2, $r3, $r5, $s7
+    ST $r2, $r3, 4
+    ST $r5, $r3, 8
+    RETS implicit $s7
+...

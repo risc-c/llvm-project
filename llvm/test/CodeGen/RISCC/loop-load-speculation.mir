@@ -1,0 +1,64 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed -E 's/\b(MOV|LD|LDB|XOR)\b/\132/g; s/s16/s32/g; s/ 6/ 12/g' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s
+# RUN: sed -E 's/\bXOR\b/SUB/g; s/\$r4/\$r3/g; s/ 6/ 2/g' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s
+# RUN: sed 's/getelementptr inbounds/getelementptr/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/from %ir.field)/from %ir.field, align 1)/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/from %ir.node)/from %ir.other)/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed '/from %ir.node)/s/(load/(volatile load/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed '/from %ir.field)/s/(load/(load unordered/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/) nounwind/) sanitize_address/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/%bb.2(0x70000000), %bb.3(0x10000000)/%bb.2(0x10000000), %bb.3(0x70000000)/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed '/^    BEQZ/i\    ST $r2, $r4, 0' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed '/^    BEQZ/i\    $r4 = ADDI $r4, 2' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+
+# An unconditional field access, not just the conditional base load's own
+# alignment or the fact that its address is non-null, must cover the link.
+# CHECK-LABEL: name: search
+# CHECK: bb.1:
+# CHECK: $[[TMP:r[1-6]]] = LD{{(32)?}} {{.*}}$r0,
+# CHECK-NEXT: ${{r[34]}} = MOV{{(32)?}} {{.*}}$r0
+# CHECK-NEXT: $r0 = LDB{{(32)?}} {{.*}}$[[TMP]]
+# CHECK-NEXT: $[[TMP]] = LD{{(32)?}} {{.*}}$r{{[34]}}, 0 :: (load {{.*}} from %ir.node)
+# CHECK-NEXT: $r0 = {{(SUB|XOR)(32)?}}
+# CHECK: bb.2:
+# CHECK: $r0 = MOV{{(32)?}} {{.*}}$[[TMP]]
+# CHECK-NEXT: BNEZ %bb.1
+# KEEP-LABEL: name: search
+# KEEP: bb.1:
+# KEEP: $r0 = LDB
+# KEEP-NEXT: $r0 = XOR
+# KEEP: bb.2:
+# KEEP: $r0 = LD {{.*}}$r4, 0
+# KEEP-NEXT: BNEZ %bb.1
+--- |
+  define void @search(ptr %node, ptr %other) nounwind {
+    %field = getelementptr inbounds i8, ptr %node, i16 6
+    ret void
+  }
+...
+---
+name: search
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r2, $r4, $s7
+    successors: %bb.1
+  bb.1:
+    liveins: $r2, $r4, $s7
+    successors: %bb.2(0x70000000), %bb.3(0x10000000)
+    renamable $r0 = LD renamable $r4, 6 :: (load (s16) from %ir.field)
+    renamable $r0 = LDB renamable $r0 :: (load (s8))
+    $r0 = XOR $r0, $r2
+    BEQZ %bb.3, implicit $r0
+  bb.2:
+    liveins: $r2, $r4, $s7
+    successors: %bb.1(0x70000000), %bb.3(0x10000000)
+    renamable $r4 = LD renamable $r4, 0 :: (load (s16) from %ir.node)
+    $r0 = MOV renamable $r4
+    BNEZ %bb.1, implicit $r0
+  bb.3:
+    liveins: $s7
+    RETS implicit $s7
+...
