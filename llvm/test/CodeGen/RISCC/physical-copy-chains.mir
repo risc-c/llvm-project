@@ -7,6 +7,25 @@
 # RUN: llc -mtriple=riscc-none-elf -mcpu=full -riscc-local-copies=true -run-pass=riscc-postra-optimize \
 # RUN:   -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=SPEED
 
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=LOAD
+# RUN: sed -e 's/\bMOV\b/MOV32/g' -e 's/\bLD\b/LD32/g' -e 's/\bST\b/ST32/g' -e 's/\bCALL\b/CALL32/g' \
+# RUN:   -e 's/(s16)/(s32)/g' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize \
+# RUN:   -verify-machineinstrs -o - | FileCheck %s --check-prefix=LOAD
+
+# LOAD-LABEL: name: load_handoff
+# LOAD: $r4 = MOV{{(32)?}} {{.*}}$r1
+# LOAD-NEXT: $r1 = LD{{(32)?}} {{.*}}$r5, 0 :: (volatile load
+# LOAD-NEXT: $r2 = LD{{(32)?}} {{.*}}$r5, 4 :: (volatile load
+# LOAD-NEXT: RETS
+# LOAD-LABEL: name: saved_address
+# LOAD: $r3 = LD{{(32)?}} {{.*}}$r4, 0
+# LOAD-NEXT: $r4 = MOV
+# LOAD-NEXT: $r1 = MOV
+# LOAD-LABEL: name: loaded_value_live
+# LOAD: $r3 = LD
+# LOAD-NEXT: $r4 = MOV
+# LOAD-NEXT: $r1 = MOV
+
 # The source is overwritten before its second copy. Capture it directly in
 # the final destination; the temporary is dead after the second copy.
 # CHECK-LABEL: name: overwritten_source
@@ -82,6 +101,46 @@
   define void @extra_intervening_use() optsize { ret void }
   define void @nonrenamable_copy() optsize { ret void }
   define void @abi_fixed_copy() optsize { ret void }
+  define void @load_handoff() { ret void }
+  define void @saved_address() { ret void }
+  define void @loaded_value_live() { ret void }
+...
+---
+name: load_handoff
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r1, $r5, $s7
+    renamable $r3 = LD $r5, 0 :: (volatile load (s16))
+    renamable $r2 = LD $r5, 4 :: (volatile load (s16))
+    renamable $r4 = MOV $r1
+    $r1 = MOV renamable $r3
+    RETS implicit $s7, implicit $r1, implicit $r2, implicit $r4
+...
+---
+name: saved_address
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r1, $r4, $s7
+    renamable $r3 = LD $r4, 0
+    renamable $r4 = MOV $r1
+    $r1 = MOV renamable $r3
+    RETS implicit $s7, implicit $r1, implicit $r4
+...
+---
+name: loaded_value_live
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r1, $r5, $s7
+    renamable $r3 = LD $r5, 0
+    renamable $r4 = MOV $r1
+    $r1 = MOV renamable $r3
+    RETS implicit $s7, implicit $r1, implicit $r3, implicit $r4
 ...
 ---
 name: overwritten_source

@@ -11,6 +11,17 @@
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize -verify-machineinstrs %t/rc32.mir \
 # RUN:   -o - | FileCheck %s --check-prefix=OFF
 
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-machine-optimize -verify-machineinstrs %t/rc16.mir \
+# RUN:   -o - | FileCheck %s --check-prefix=DEFAULT
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize -verify-machineinstrs %t/rc32.mir \
+# RUN:   -o - | FileCheck %s --check-prefix=DEFAULT
+# DEFAULT-LABEL: name: direct
+# DEFAULT: ADDI{{(32)?}} %0, 4
+# DEFAULT-LABEL: name: multi_memory
+# DEFAULT: %2:{{gpr(32)?}} = COPY %0
+# DEFAULT: LD{{(32)?}} %2, 4
+# DEFAULT: ST{{(32)?}} %3, %2, 8
+
 # Fold the contribution of an address adjustment, not the full arithmetic
 # expression. Native loads and stores retain their order and actual address.
 # CHECK-LABEL: name: direct
@@ -86,11 +97,10 @@ width = int(sys.argv[1])
 suffix = '32' if width == 32 else ''
 rc = 'gpr' + suffix
 
+functions = {}
+
 def emit(name, lines):
-    print('---\nname: ' + name + '\ntracksRegLiveness: true\nbody: |')
-    for line in lines:
-        print('  ' + line.replace(':RC', ':' + rc).replace('SUFFIX', suffix))
-    print('...')
+    functions[name] = lines
 
 head = ['bb.0:', '  liveins: $r1, $r2, $s7',
         '  %0:RC = COPY $r1', '  %1:RC = COPY $r2']
@@ -150,3 +160,13 @@ emit('phi_cycle', head[:1] + ['  successors: %bb.1'] + head[1:] + [root,
      '  %4:RC = ADDISUFFIX %3, 4', '  %5:RC = LDSUFFIX %3, 0',
      '  $r0 = COPY %5', '  BNEZ %bb.1, implicit $r0', 'bb.2:',
      '  liveins: $s7', '  RETS implicit $s7'])
+
+print('--- |')
+for name in functions:
+    print(f'  define void @{name}() optsize {{ ret void }}')
+print('...')
+for name, lines in functions.items():
+    print('---\nname: ' + name + '\ntracksRegLiveness: true\nbody: |')
+    for line in lines:
+        print('  ' + line.replace(':RC', ':' + rc).replace('SUFFIX', suffix))
+    print('...')

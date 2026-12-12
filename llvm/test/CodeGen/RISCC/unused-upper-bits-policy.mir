@@ -11,8 +11,8 @@
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize -riscc-unused-upper-bits=true \
 # RUN:   -verify-machineinstrs %t/rc32.mir -o - | FileCheck %s --check-prefix=ON
 
-# By default this all-users cleanup is a size policy, not an unconditional
-# promise about scheduling or register-allocation profitability.
+# A compact immediate mask does not tie up a separate mask register.
+# Retain it at speed levels unless explicitly requested.
 # CHECK-LABEL: name: size
 # CHECK: %1:{{gpr(32)?}} = COPY %0
 # CHECK-LABEL: name: minsize

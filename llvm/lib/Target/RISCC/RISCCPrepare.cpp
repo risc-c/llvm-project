@@ -113,6 +113,199 @@ static bool widenNarrowRangeChecks(Function &F) {
   return Changed;
 }
 
+// For a control-only wide or masked IV, count down the exact number of
+// trips in one register instead of legalizing the comparison on every trip.
+static bool simplifyLoopCounter(Loop &L, IntegerType *NativeTy) {
+  BasicBlock *Latch = L.getLoopLatch();
+  if (!Latch)
+    return false;
+  auto *Br = dyn_cast<CondBrInst>(Latch->getTerminator());
+  if (!Br || L.contains(Br->getSuccessor(0)) == L.contains(Br->getSuccessor(1)))
+    return false;
+  auto *Cmp = dyn_cast<ICmpInst>(Br->getCondition());
+  if (!Cmp || !Cmp->hasOneUse())
+    return false;
+  auto *Bound = dyn_cast<ConstantInt>(Cmp->getOperand(1));
+  if (!Bound || Bound->getBitWidth() < NativeTy->getBitWidth())
+    return false;
+  auto Pred = L.contains(Br->getSuccessor(0)) ? Cmp->getPredicate()
+                                              : Cmp->getInversePredicate();
+  if (Pred != ICmpInst::ICMP_ULT && Pred != ICmpInst::ICMP_SLT &&
+      Pred != ICmpInst::ICMP_NE)
+    return false;
+
+  Value *Test = Cmp->getOperand(0);
+  BinaryOperator *Masked = nullptr;
+  ConstantInt *Mask = nullptr;
+  if (Bound->getType() == NativeTy) {
+    Masked = dyn_cast<BinaryOperator>(Test);
+    if (Pred != ICmpInst::ICMP_NE || !Masked || !Masked->hasOneUse() ||
+        Masked->getOpcode() != Instruction::And || !L.getLoopPreheader() ||
+        L.getHeader()->getParent()->hasOptSize())
+      return false;
+    Mask = dyn_cast<ConstantInt>(Masked->getOperand(1));
+    if (!Mask || !Mask->getValue().isMask() || Mask->isMinusOne() ||
+        Bound->getValue().ugt(Mask->getValue()))
+      return false;
+    Test = Masked->getOperand(0);
+  }
+  auto *Phi = dyn_cast<PHINode>(Test);
+  bool TestCurrent = Phi != nullptr;
+  if (!Phi) {
+    auto *Add = dyn_cast<BinaryOperator>(Test);
+    if (!Add || Add->getOpcode() != Instruction::Add)
+      return false;
+    Phi = dyn_cast<PHINode>(Add->getOperand(0));
+  }
+  if (!Phi || Phi->getParent() != L.getHeader() ||
+      Phi->getNumIncomingValues() != 2 || !Phi->hasNUses(TestCurrent ? 2 : 1))
+    return false;
+  unsigned Back = Phi->getBasicBlockIndex(Latch);
+  Value *Initial = Phi->getIncomingValue(1 - Back);
+  auto *Inc = dyn_cast<BinaryOperator>(Phi->getIncomingValue(Back));
+  if (!Inc || Inc->getOpcode() != Instruction::Add ||
+      Inc->getOperand(0) != Phi || !isa<ConstantInt>(Inc->getOperand(1)) ||
+      !cast<ConstantInt>(Inc->getOperand(1))->isOne() ||
+      !Inc->hasNUses(TestCurrent ? 1 : 2) || (!TestCurrent && Test != Inc))
+    return false;
+
+  Value *TripCount;
+  if (Masked) {
+    // Distance from the first tested value modulo Mask+1, plus the exit
+    // iteration. Even a full period fits because the mask is subword.
+    IRBuilder<> Setup(L.getLoopPreheader()->getTerminator());
+    Value *Limit = ConstantInt::get(NativeTy, Bound->getValue() - !TestCurrent);
+    Value *Distance = Setup.CreateAnd(Setup.CreateSub(Limit, Initial), Mask);
+    TripCount = Setup.CreateAdd(Distance, ConstantInt::get(NativeTy, 1));
+  } else {
+    auto *Init = dyn_cast<ConstantInt>(Initial);
+    if (!Init)
+      return false;
+    // The pre-increment test executes one additional trip, including an
+    // increment when the IV equals Bound.
+    const APInt &Start = Init->getValue(), &End = Bound->getValue();
+    bool Signed = Pred == ICmpInst::ICMP_SLT;
+    if (Signed ? Start.sge(End) || (TestCurrent && End.isMaxSignedValue())
+               : Start.uge(End) || (TestCurrent && End.isMaxValue()))
+      return false;
+    APInt Trips = End - Start + unsigned(TestCurrent);
+    if (!Trips.isIntN(NativeTy->getBitWidth()))
+      return false;
+    TripCount =
+        ConstantInt::get(NativeTy, Trips.trunc(NativeTy->getBitWidth()));
+  }
+
+  auto *Count = PHINode::Create(NativeTy, 2, "remaining", Phi->getIterator());
+  IRBuilder<> B(Br);
+  Value *Next = B.CreateSub(Count, ConstantInt::get(NativeTy, 1),
+                            "remaining.next", /*HasNUW=*/true);
+  Count->addIncoming(TripCount, Phi->getIncomingBlock(1 - Back));
+  Count->addIncoming(Next, Latch);
+  Value *Zero = ConstantInt::get(NativeTy, 0);
+  Br->setCondition(L.contains(Br->getSuccessor(0))
+                       ? B.CreateICmpNE(Next, Zero)
+                       : B.CreateICmpEQ(Next, Zero));
+  Cmp->eraseFromParent();
+  if (Masked)
+    Masked->eraseFromParent();
+  Phi->removeIncomingValue(Back, false);
+  Inc->eraseFromParent();
+  Phi->eraseFromParent();
+  return true;
+}
+
+// Type promotion can leave a zero-extended load feeding a narrow sign test.
+// A signed load serves the test and the nonnegative edge directly, provided
+// all other uses discard the high bits.
+static bool useSignedLoadForBranch(BasicBlock &BB, IntegerType *Ty) {
+  auto *Br = dyn_cast<CondBrInst>(BB.getTerminator());
+  if (!Br || Br->getSuccessor(0) == Br->getSuccessor(1))
+    return false;
+  auto *Cmp = dyn_cast<ICmpInst>(Br->getCondition());
+  if (!Cmp)
+    return false;
+  auto *Bound = dyn_cast<ConstantInt>(Cmp->getOperand(1));
+  auto *Trunc = dyn_cast<TruncInst>(Cmp->getOperand(0));
+  if (!Bound || !Trunc || !Trunc->hasOneUse())
+    return false;
+  bool Negative = Cmp->getPredicate() == ICmpInst::ICMP_SLT && Bound->isZero();
+  if (!Negative &&
+      !(Cmp->getPredicate() == ICmpInst::ICMP_SGT && Bound->isMinusOne()))
+    return false;
+  auto *Ext = dyn_cast<ZExtInst>(Trunc->getOperand(0));
+  if (!Ext || Ext->getType() != Ty || Ext->getSrcTy() != Trunc->getType() ||
+      (!Bound->getType()->isIntegerTy(8) && !Bound->getType()->isIntegerTy(16)))
+    return false;
+  auto *Load = dyn_cast<LoadInst>(Ext->getOperand(0));
+  if (!Load || !Load->isSimple() || !Load->hasOneUse() ||
+      Load->getParent() != &BB)
+    return false;
+  bool HasEdgeUse = false;
+  for (Use &U : Ext->uses()) {
+    if (U.getUser() == Trunc)
+      continue;
+    if (auto *Phi = dyn_cast<PHINode>(U.getUser())) {
+      if (Phi->getParent() != Br->getSuccessor(Negative) ||
+          Phi->getIncomingBlock(U) != &BB)
+        return false;
+      HasEdgeUse = true;
+      continue;
+    }
+    auto *And = dyn_cast<BinaryOperator>(U.getUser());
+    if (!And || And->getOpcode() != Instruction::And)
+      return false;
+    auto *Mask = dyn_cast<ConstantInt>(And->getOperand(1));
+    if (!Mask || !Mask->getValue().isIntN(Bound->getBitWidth()))
+      return false;
+  }
+  if (!HasEdgeUse)
+    return false;
+  IRBuilder<> B(Ext);
+  // The branch and the edge use must observe the same bits even for undef.
+  Value *Sample = B.CreateFreeze(Load);
+  Trunc->replaceAllUsesWith(Sample);
+  Trunc->eraseFromParent();
+  Ext->replaceAllUsesWith(B.CreateSExt(Sample, Ty));
+  Ext->eraseFromParent();
+  return true;
+}
+
+// A sliding window often uses a sample both immediately and on the next
+// iteration. Carry the already extended sample instead of extending it again.
+static bool carryExtendedLoad(PHINode &Phi, BasicBlock *Latch,
+                              IntegerType *Ty) {
+  if (!Latch || Phi.getNumIncomingValues() != 2 || !Phi.hasOneUse() ||
+      (!Phi.getType()->isIntegerTy(8) && !Phi.getType()->isIntegerTy(16)))
+    return false;
+  auto *Ext = dyn_cast<CastInst>(*Phi.user_begin());
+  if (!Ext || !isa<SExtInst, ZExtInst>(Ext) || Ext->getType() != Ty ||
+      Ext->getParent() != Phi.getParent())
+    return false;
+  unsigned Back = Phi.getBasicBlockIndex(Latch);
+  auto *First = dyn_cast<LoadInst>(Phi.getIncomingValue(1 - Back));
+  auto *Next = dyn_cast<LoadInst>(Phi.getIncomingValue(Back));
+  if (!First || !First->hasOneUse() || !First->isSimple() || !Next ||
+      !Next->hasNUses(2) || !Next->isSimple() || Next->getParent() != Latch)
+    return false;
+  for (User *U : Next->users()) {
+    auto *Wide = dyn_cast<CastInst>(U);
+    if (!Wide || Wide->getOpcode() != Ext->getOpcode() ||
+        Wide->getType() != Ty || Wide->getParent() != Latch ||
+        (isa<ZExtInst>(Wide) && Wide->hasNonNeg()))
+      continue;
+    IRBuilder<> B(First->getNextNode());
+    Value *Initial = B.CreateCast(Ext->getOpcode(), First, Ty);
+    auto *Carry = PHINode::Create(Ty, 2, "sample", Phi.getIterator());
+    Carry->addIncoming(Initial, Phi.getIncomingBlock(1 - Back));
+    Carry->addIncoming(Wide, Latch);
+    Ext->replaceAllUsesWith(Carry);
+    Ext->eraseFromParent();
+    Phi.eraseFromParent();
+    return true;
+  }
+  return false;
+}
+
 // Add/subtract, bitwise operations and selections preserve their low bits
 // independently of the upper bits. Keep a closed recurrence at native
 // width when its narrow result is observed only outside the loop. Otherwise
@@ -462,6 +655,74 @@ static bool shortenLoopPointerLifetimes(Function &F, const DominatorTree &DT,
   return Changed;
 }
 
+// LSR sometimes carries two addresses with the same base and stride even
+// though one is only needed on an exit path. Recover that address there,
+// rather than keeping a second register and updating it every iteration.
+static bool sinkParallelPointer(Loop &L, const DataLayout &DL) {
+  BasicBlock *Entry = L.getLoopPreheader(), *Latch = L.getLoopLatch();
+  if (!Entry || !Latch)
+    return false;
+  for (PHINode &Phi : L.getHeader()->phis()) {
+    if (!Phi.getType()->isPointerTy() || Phi.getNumIncomingValues() != 2 ||
+        !Phi.hasNUses(2))
+      continue;
+    auto *Start =
+        dyn_cast<GetElementPtrInst>(Phi.getIncomingValueForBlock(Entry));
+    auto *Step =
+        dyn_cast<GetElementPtrInst>(Phi.getIncomingValueForBlock(Latch));
+    if (!Start || !Step || !Step->hasOneUse() ||
+        Step->getPointerOperand() != &Phi)
+      continue;
+    Use &U = Phi.use_begin()->getUser() == Step ? *std::next(Phi.use_begin())
+                                                : *Phi.use_begin();
+    auto *Consumer = cast<Instruction>(U.getUser());
+    BasicBlock *At = Consumer->getParent();
+    if (auto *Join = dyn_cast<PHINode>(Consumer))
+      At = Join->getIncomingBlock(U);
+    if (L.contains(At) || At->isEHPad() ||
+        At->getFirstInsertionPt() == At->end())
+      continue;
+    unsigned Bits = DL.getIndexTypeSizeInBits(Phi.getType());
+    APInt Offset(Bits, 0), Stride(Bits, 0);
+    if (!Start->accumulateConstantOffset(DL, Offset) ||
+        !Step->accumulateConstantOffset(DL, Stride))
+      continue;
+    for (PHINode &Base : L.getHeader()->phis()) {
+      if (&Base == &Phi || Base.getType() != Phi.getType() ||
+          Base.getNumIncomingValues() != 2)
+        continue;
+      auto *Init =
+          dyn_cast<GetElementPtrInst>(Base.getIncomingValueForBlock(Entry));
+      auto *Next =
+          dyn_cast<GetElementPtrInst>(Base.getIncomingValueForBlock(Latch));
+      APInt Bias(Bits, 0), Increment(Bits, 0);
+      if (!Init || !Next ||
+          Init->getPointerOperand() != Start->getPointerOperand() ||
+          Next->getPointerOperand() != &Base ||
+          !Init->accumulateConstantOffset(DL, Bias) ||
+          !Next->accumulateConstantOffset(DL, Increment) ||
+          Increment != Stride || !(Offset - Bias).isSignedIntN(8) ||
+          !llvm::any_of(Base.users(), [&](User *V) {
+            return V != Next && L.contains(cast<Instruction>(V));
+          }))
+        continue;
+      // A no-wrap promise on the retained pointer need not hold for the
+      // discarded recurrence. Don't propagate its poison to the exit.
+      Init->setNoWrapFlags(GEPNoWrapFlags::none());
+      Next->setNoWrapFlags(GEPNoWrapFlags::none());
+      IRBuilder<> B(At, At->getFirstInsertionPt());
+      U.set(B.CreateGEP(B.getInt8Ty(), &Base, B.getInt(Offset - Bias),
+                        "address.exit"));
+      Phi.removeIncomingValue(Latch, false);
+      Step->eraseFromParent();
+      Phi.eraseFromParent();
+      RecursivelyDeleteTriviallyDeadInstructions(Start);
+      return true;
+    }
+  }
+  return false;
+}
+
 // LSR can choose an induction pointer biased toward several uses after the
 // loop. Subword accesses cannot fold that bias on RISC-C, so carry their actual
 // address instead. Only rebase when all non-update uses inside the loop share
@@ -655,6 +916,115 @@ static bool reuseLoopAddresses(const DominatorTree &DT, const LoopInfo &LI) {
   return Changed;
 }
 
+// In a scanning loop the common case can be a whole interval, with a
+// switch distinguishing individual terminators. Test the interval first
+// when it proves that every dispatch on the way to the latch is bypassed.
+static bool prioritizeScanRange(Loop &L) {
+  BasicBlock *Head = L.getHeader(), *Latch = L.getLoopLatch();
+  auto *Switch = dyn_cast<SwitchInst>(Head->getTerminator());
+  if (!Switch || !Latch || Latch == Head || Latch->hasAddressTaken() ||
+      !Switch->getNumCases() || Switch->getMetadata(LLVMContext::MD_prof))
+    return false;
+  Value *Key = Switch->getCondition();
+  auto *Ext = dyn_cast<ZExtInst>(Key);
+  auto *Load = dyn_cast<LoadInst>(Ext ? Ext->getOperand(0) : Key);
+  if (!Load || Load->getParent() != Head)
+    return false;
+  auto *Br = dyn_cast<CondBrInst>(Latch->getTerminator());
+  if (!Br || Br->getMetadata(LLVMContext::MD_prof) ||
+      L.contains(Br->getSuccessor(0)) == L.contains(Br->getSuccessor(1)))
+    return false;
+  unsigned Back = Br->getSuccessor(0) == Head ? 0 : 1;
+  auto *Cmp = dyn_cast<ICmpInst>(Br->getCondition());
+  if (!Cmp || !Cmp->isUnsigned() || !Cmp->hasOneUse() ||
+      Cmp->getParent() != Latch)
+    return false;
+  auto *Limit = dyn_cast<ConstantInt>(Cmp->getOperand(1));
+  if (!Limit)
+    return false;
+  auto Pred = Back ? Cmp->getInversePredicate() : Cmp->getPredicate();
+  ConstantRange Range =
+      ConstantRange::makeExactICmpRegion(Pred, Limit->getValue());
+  BinaryOperator *Add = nullptr;
+  if (Cmp->getOperand(0) != Key) {
+    Add = dyn_cast<BinaryOperator>(Cmp->getOperand(0));
+    if (!Add || Add->getOpcode() != Instruction::Add ||
+        Add->getOperand(0) != Key || !isa<ConstantInt>(Add->getOperand(1)))
+      return false;
+    Range = Range.subtract(cast<ConstantInt>(Add->getOperand(1))->getValue());
+  }
+  if (Range.isWrappedSet() || Range.isEmptySet() || Range.isFullSet())
+    return false;
+  for (auto Case : Switch->cases())
+    if (Range.contains(Case.getCaseValue()->getValue()) ||
+        L.contains(Case.getCaseSuccessor()))
+      return false;
+
+  BasicBlock *Guard = Switch->getDefaultDest();
+  if (Guard != Latch) {
+    // The backedge must take the unequal arm, with or without a mask.
+    auto *Test = dyn_cast<CondBrInst>(Guard->getTerminator());
+    if (!Test || Guard->getSinglePredecessor() != Head ||
+        Test->getMetadata(LLVMContext::MD_prof))
+      return false;
+    auto *Eq = dyn_cast<ICmpInst>(Test->getCondition());
+    if (!Eq || !Eq->isEquality() ||
+        Test->getSuccessor(Eq->getPredicate() == ICmpInst::ICMP_EQ) != Latch)
+      return false;
+    auto *Delimiter = dyn_cast<ConstantInt>(Eq->getOperand(1));
+    if (!Delimiter)
+      return false;
+    if (Eq->getOperand(0) != Key) {
+      auto *And = dyn_cast<BinaryOperator>(Eq->getOperand(0));
+      if (!And || And->getOpcode() != Instruction::And ||
+          And->getOperand(0) != Key || !isa<ConstantInt>(And->getOperand(1)))
+        return false;
+      Range = Range.binaryAnd(
+          ConstantRange(cast<ConstantInt>(And->getOperand(1))->getValue()));
+    }
+    if (Range.contains(Delimiter->getValue()))
+      return false;
+    for (Instruction &I : *Guard)
+      if (I.mayHaveSideEffects() || isa<CallBase>(I))
+        return false;
+  }
+  if (Latch->getSinglePredecessor() != (Guard == Latch ? Head : Guard))
+    return false;
+
+  // The latch has a unique path from the header through at most one
+  // guard. In valid SSA all its inputs other than guard definitions
+  // already dominate the switch or move with the latch in program order.
+  auto Available = [&](Value *V) {
+    auto *I = dyn_cast<Instruction>(V);
+    return Guard == Latch || !I || I->getParent() != Guard;
+  };
+  for (Instruction &I : *Latch) {
+    if (&I == Br)
+      break;
+    if (isa<PHINode, CallBase, AllocaInst>(I) || I.mayReadOrWriteMemory() ||
+        !isSafeToSpeculativelyExecute(&I) ||
+        !llvm::all_of(I.operands(), Available))
+      return false;
+  }
+  // A guard result can also reach the backedge without a latch use.
+  for (PHINode &Phi : Head->phis())
+    if (!Available(Phi.getIncomingValueForBlock(Latch)))
+      return false;
+
+  BasicBlock *Dispatch = Head->splitBasicBlock(Switch, "scan.exit");
+  Head->getTerminator()->eraseFromParent();
+  BasicBlock *Exit = Br->getSuccessor(1 - Back);
+  Br->setSuccessor(1 - Back, Dispatch);
+  // The range test now controls a branch even for terminating keys.
+  if (Add)
+    Add->dropPoisonGeneratingFlags();
+  Cmp->dropPoisonGeneratingFlags();
+  Head->splice(Head->end(), Latch);
+  UncondBrInst::Create(Exit, Latch);
+  Head->replacePhiUsesWith(Latch, Head);
+  return true;
+}
+
 // A shared return PHI can keep an immediate live around an entire loop. Give
 // constant returns their own block so selection places the immediate directly
 // in the return register, leaving scarce working registers for loop values.
@@ -703,14 +1073,30 @@ static bool prepare(Function &F) {
   bool Changed = simplifyUnsignedSquareOverflow(F);
   Changed |= widenNarrowRangeChecks(F);
   Changed |= sinkPartiallyDeadStores(F);
-  // Store sinking changes the CFG; the loop transforms only change values.
+  // Build loop analyses after store sinking and do CFG rewrites last.
   DominatorTree DT(F);
   LoopInfo LI(DT);
+  auto *NativeTy = F.getDataLayout().getIntPtrType(F.getContext());
+  for (BasicBlock &BB : F)
+    Changed |= useSignedLoadForBranch(BB, NativeTy);
+  for (Loop *L : LI.getLoopsInPreorder()) {
+    Changed |= simplifyLoopCounter(*L, NativeTy);
+    BasicBlock *Latch = L->getLoopLatch();
+    for (PHINode &Phi : make_early_inc_range(L->getHeader()->phis()))
+      Changed |= carryExtendedLoad(Phi, Latch, NativeTy);
+  }
   Changed |= widenNarrowRecurrences(F, LI, DT);
   Changed |= widenNarrowRecurrences(F, LI, DT, /*PreserveRange=*/true);
   Changed |= shortenLoopPointerLifetimes(F, DT, LI);
+  if (!F.hasOptSize())
+    for (Loop *L : LI.getLoopsInPreorder())
+      Changed |= sinkParallelPointer(*L, F.getDataLayout());
   Changed |= rebaseLoopPointers(F, LI);
   Changed |= reuseLoopAddresses(DT, LI);
+  if (!F.hasOptSize())
+    for (Loop *L : LI.getLoopsInPreorder())
+      if (L->isInnermost())
+        Changed |= prioritizeScanRange(*L);
   Changed |= splitConstantReturns(F);
   return Changed;
 }

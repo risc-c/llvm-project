@@ -1,0 +1,43 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed -E 's/\b(MOV|XOR|ADD|ADDI)\b/\132/g' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s
+# RUN: sed 's/ADD renamable $r1/ADD renamable $r3/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=DEPENDENT
+
+# A rolling checksum using both old and new samples. No memory operations,
+# and neither the save nor the redefinition starts the loop.
+# CHECK-LABEL: name: samples
+# CHECK: $r0 = ADDI
+# CHECK-NOT: MOV
+# CHECK: $r5 = ADD
+# CHECK-NEXT: {{.*}}$r2 = XOR{{(32)?}} {{.*}}$r3, {{.*}}$r5
+# CHECK: BEQZ
+# CHECK: $r0 = ADDI
+# CHECK-NOT: MOV
+# CHECK: $r3 = ADD
+# CHECK-NEXT: {{.*}}$r2 = XOR{{(32)?}} {{.*}}$r5, {{.*}}$r3
+# CHECK: BNEZ
+# DEPENDENT: $r5 = MOV renamable $r3
+# DEPENDENT-NOT: BEQZ
+# DEPENDENT: BNEZ
+---
+name: samples
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r0, $r1, $r2, $r3, $r4, $s7
+    successors: %bb.1
+  bb.1:
+    liveins: $r0, $r1, $r2, $r3, $r4, $s7
+    successors: %bb.1(0x70000000), %bb.2(0x10000000)
+    $r0 = ADDI $r0, -1
+    renamable $r5 = MOV renamable $r3
+    renamable $r1 = ADDI renamable $r1, 3
+    renamable $r3 = ADD renamable $r1, renamable $r4
+    renamable $r2 = XOR renamable $r5, renamable $r3
+    renamable $r4 = ADD renamable $r4, renamable $r2
+    BNEZ %bb.1, implicit $r0
+  bb.2:
+    liveins: $r3, $r4, $s7
+    RETS implicit $s7, implicit $r3, implicit $r4
+...

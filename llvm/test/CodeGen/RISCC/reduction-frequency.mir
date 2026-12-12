@@ -1,0 +1,47 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -O3 -run-pass=riscc-return-optimize -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed -E 's/\b(MOV|LDB|ADDI|XOR)\b/\132/g' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -O3 -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s
+
+# Both checksum loops qualify. Only the second has the higher estimated
+# trip count, so spend the growth budget there despite layout order.
+# CHECK-LABEL: name: two_streams
+# CHECK-NOT: ANDI
+# CHECK: $r0 = ADDI{{(32)?}} $r0, -1
+# CHECK: BNEZ %bb.1
+# CHECK: ANDI{{(32)?}} {{.*}}$r0, 1
+# CHECK: $r0 = ADDI{{(32)?}} {{.*}}$r0, -2
+# CHECK-NOT: ANDI
+# CHECK: RETS
+---
+name: two_streams
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $r3, $r4, $r5, $s7
+    successors: %bb.1
+    $r0 = MOV $r1
+  bb.1:
+    liveins: $r0, $r2, $r3, $r4, $r5, $s7
+    successors: %bb.1(0x70000000), %bb.2(0x10000000)
+    $r1 = LDB $r2 :: (load (s8))
+    $r2 = ADDI $r2, 1
+    $r3 = XOR $r1, $r3
+    $r0 = ADDI $r0, -1
+    BNEZ %bb.1, implicit $r0
+  bb.2:
+    liveins: $r3, $r4, $r5, $s7
+    successors: %bb.3
+    $r0 = MOV $r4
+  bb.3:
+    liveins: $r0, $r3, $r5, $s7
+    successors: %bb.3(0x7c000000), %bb.4(0x04000000)
+    $r4 = LDB $r5 :: (load (s8))
+    $r0 = ADDI $r0, -1
+    $r3 = XOR $r3, $r4
+    $r5 = ADDI $r5, 3
+    BNEZ %bb.3, implicit $r0
+  bb.4:
+    liveins: $r3, $s7
+    RETS implicit $s7, implicit $r3
+...

@@ -1,0 +1,54 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc-none-elf -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed -E 's/\b(MOV|LD|ANDI|XOR)\b/\132/g' %s | llc -x mir -mtriple=riscc-none-elf -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s
+# RUN: sed 's/\$r2 = MOV renamable \$r4/$r2 = MOV renamable $r1/' %s | llc -x mir -mtriple=riscc-none-elf -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=CHANGING
+
+# CHECK-LABEL: name: taken_entry
+# CHECK: BLTZ %bb.[[SETUP:[0-9]+]]
+# CHECK: bb.[[SETUP]]:
+# CHECK: $r2 = MOV{{(32)?}} {{.*}}$r4
+# CHECK-NEXT: {{.*}}$r2 = ANDI{{(32)?}} {{.*}}$r2, 255
+# CHECK-NEXT: $r0 = MOV{{(32)?}} {{.*}}$r1
+# CHECK: bb.[[HEAD:[0-9]+]]:
+# CHECK: $r{{[356]}} = LD{{(32)?}} {{.*}}$r0, 4
+# CHECK-NEXT: $r1 = MOV{{(32)?}} {{.*}}$r0
+# CHECK-NOT: ANDI
+# CHECK: BNEZ %bb.[[HEAD]]
+# CHANGING: BLTZ %bb.2
+# CHANGING: bb.2:
+# CHANGING: $r2 = ANDI
+# CHANGING: $r1 = LD {{.*}}$r1, 0
+---
+name: taken_entry
+tracksRegLiveness: true
+noVRegs: true
+frameInfo:
+  isCalleeSavedInfoValid: true
+body: |
+  bb.0:
+    liveins: $r0, $r1, $r4, $s7
+    successors: %bb.1, %bb.2
+    BLTZ %bb.2, implicit $r0
+  bb.1:
+    liveins: $s7
+    RETS implicit $s7
+  bb.2:
+    liveins: $r1, $r4, $s7
+    successors: %bb.3, %bb.4
+    renamable $r0 = LD renamable $r1, 4
+    renamable $r0 = LD renamable $r0, 0
+    renamable $r2 = MOV renamable $r4
+    renamable $r2 = ANDI renamable $r2, 255
+    renamable $r0 = XOR renamable $r0, renamable $r2
+    BEQZ %bb.4, implicit $r0
+  bb.3:
+    liveins: $r1, $r4, $s7
+    successors: %bb.2(0x70000000), %bb.4(0x10000000)
+    renamable $r1 = LD renamable $r1, 0
+    $r3 = MOV $r4
+    $r0 = MOV renamable $r1
+    BNEZ %bb.2, implicit $r0
+  bb.4:
+    liveins: $s7
+    RETS implicit $s7
+...

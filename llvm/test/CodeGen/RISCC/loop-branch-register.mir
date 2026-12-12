@@ -239,6 +239,8 @@
   loop: br label %exit
   exit: ret i16 0
   }
+  define void @load_gap() { ret void }
+  define void @load_gap_liveout() { ret void }
 ...
 ---
 name: branch_register
@@ -478,4 +480,78 @@ body: |
   bb.2.exit:
     liveins: $s7
     RETS implicit $s7
+...
+# RC16-LABEL: name: load_gap
+# RC16: $r0 = MOV {{.*}}$r1
+# RC16: $r2 = LD {{.*}}$r0, 4
+# RC16-NEXT: $r1 = MOV {{.*}}$r0
+# RC16-NEXT: {{.*}}$r2 = ADDI {{.*}}$r2, 4
+# RC16-NEXT: {{.*}}$r0 = LD {{.*}}$r2, 0
+# RC16: $r0 = LD {{.*}}$r1, 0
+# RC16-NEXT: BNEZ %bb.1
+# RC32-LABEL: name: load_gap
+# RC32: $r0 = MOV32 {{.*}}$r1
+# RC32: $r2 = LD32 {{.*}}$r0, 4
+# RC32-NEXT: $r1 = MOV32 {{.*}}$r0
+# RC32-NEXT: {{.*}}$r2 = ADDI32 {{.*}}$r2, 4
+# RC32-NEXT: {{.*}}$r0 = LD32 {{.*}}$r2, 0
+# RC32: $r0 = LD32 {{.*}}$r1, 0
+# RC32-NEXT: BNEZ %bb.1
+---
+name: load_gap
+tracksRegLiveness: true
+noVRegs: true
+frameInfo:
+  isCalleeSavedInfoValid: true
+body: |
+  bb.0:
+    liveins: $r1, $r3, $s7
+    successors: %bb.1
+  bb.1:
+    liveins: $r1, $r3, $s7
+    successors: %bb.2, %bb.3
+    renamable $r0 = LD renamable $r1, 4
+    renamable $r0 = ADDI renamable $r0, 4
+    renamable $r0 = LD renamable $r0, 0
+    BEQZ %bb.3, implicit $r0
+  bb.2:
+    liveins: $r1, $r3, $s7
+    successors: %bb.1(0x70000000), %bb.3(0x10000000)
+    renamable $r1 = LD renamable $r1, 0
+    $r0 = MOV renamable $r1
+    BNEZ %bb.1, implicit $r0
+  bb.3:
+    liveins: $r3, $s7
+    RETS implicit $s7, implicit $r3
+...
+# The latch exit still needs the pointer in its original register.
+# RC16-LABEL: name: load_gap_liveout
+# RC16: $r1 = LD {{.*}}$r1, 0
+# RC16-NEXT: $r0 = MOV {{.*}}$r1
+# RC32-LABEL: name: load_gap_liveout
+# RC32: $r1 = LD32 {{.*}}$r1, 0
+# RC32-NEXT: $r0 = MOV32 {{.*}}$r1
+---
+name: load_gap_liveout
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r1, $s7
+    successors: %bb.1
+  bb.1:
+    liveins: $r1, $s7
+    successors: %bb.2, %bb.3
+    renamable $r0 = LD renamable $r1, 4
+    renamable $r0 = LD renamable $r0, 0
+    BEQZ %bb.3, implicit $r0
+  bb.2:
+    liveins: $r1, $s7
+    successors: %bb.1(0x70000000), %bb.3(0x10000000)
+    renamable $r1 = LD renamable $r1, 0
+    $r0 = MOV renamable $r1
+    BNEZ %bb.1, implicit $r0
+  bb.3:
+    liveins: $r1, $s7
+    RETS implicit $s7, implicit $r1
 ...

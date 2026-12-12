@@ -9,6 +9,9 @@
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize -riscc-unused-upper-bits=false \
 # RUN:   -verify-machineinstrs %t/rc32.mir -o - | FileCheck %s --check-prefix=OFF
 
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize \
+# RUN:   -verify-machineinstrs %t/rc32.mir -o - | FileCheck %s --check-prefix=RC32
+
 # These inputs are not known narrow. Only their consumers make the upper
 # bits irrelevant. Follow arithmetic and PHIs without changing memory widths.
 # CHECK-LABEL: name: byte_xor

@@ -8,8 +8,34 @@
 
 target datalayout = "e-m:e-p:32:32-i8:8-i16:16-i32:32-i64:32-n8:16:32-S32"
 
-; Pointer rotation alone must not force unrolling. Use the ordinary LLVM
-; profitability policy, just as for other unknown-trip-count loops.
+; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -O3 -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=ASM
+; RUN: sed 's/p:32:32/p:16:16/' %s | llc -mtriple=riscc -mcpu=full -O3 -verify-machineinstrs -o - | FileCheck %s --check-prefix=ASM
+; RUN: sed 's/) {/) optsize {/' %s | llc -mtriple=riscc -mcpu=full -mattr=+rc32 -O3 -verify-machineinstrs -o - | FileCheck %s --check-prefix=SIZE
+
+; The IR stays rolled. Only after allocation can we prove that alternating
+; the two physical homes removes one copy on every trip around the loop.
+; ASM-LABEL: reverse:
+; ASM: mov [[TMP:r[0-6]]], r0
+; ASM-NEXT: ld r0, [r0 + 0]
+; ASM-NEXT: st r1, {{\[}}[[TMP]] + 0]
+; ASM-NEXT: beqz [[ODD:[.A-Za-z0-9_]+]]
+; ASM: mov r1, r0
+; ASM-NEXT: ld r0, [r0 + 0]
+; ASM-NEXT: st [[TMP]], [r1 + 0]
+; ASM-NEXT: bnez
+; ASM: [[ODD]]:
+; ASM-NEXT: mov r1, [[TMP]]
+; ASM-LABEL: disabled:
+; ASM: st {{.*}}
+; ASM-NOT: st {{.*}}
+; ASM-LABEL: volatile_reverse:
+; ASM: st {{.*}}
+; ASM-NOT: st {{.*}}
+; ASM: ret s7
+; SIZE-LABEL: reverse:
+; SIZE: st {{.*}}
+; SIZE-NOT: st {{.*}}
+; SIZE-LABEL: disabled:
 define ptr @reverse(ptr %head) {
 ; CHECK-LABEL: define {{.*}}ptr @reverse(
 ; CHECK: load ptr

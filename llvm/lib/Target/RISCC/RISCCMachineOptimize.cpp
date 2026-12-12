@@ -17,7 +17,10 @@
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/SCCIterator.h"
 #include "llvm/ADT/Statistic.h"
+#include "llvm/Analysis/LoopInfo.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
+#include "llvm/CodeGen/MachineBlockFrequencyInfo.h"
+#include "llvm/CodeGen/MachineBranchProbabilityInfo.h"
 #include "llvm/CodeGen/MachineConstantPool.h"
 #include "llvm/CodeGen/MachineDominators.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -30,6 +33,7 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/MathExtras.h"
+#include "llvm/Target/TargetMachine.h"
 
 using namespace llvm;
 #define DEBUG_TYPE "riscc-machine-optimize"
@@ -87,10 +91,10 @@ static cl::opt<cl::boolOrDefault> EnableUnusedUpperBits(
     "riscc-unused-upper-bits", cl::Hidden,
     cl::init(cl::boolOrDefault::BOU_UNSET),
     cl::desc("Remove RISC-C normalizations whose upper bits are unused "
-             "(default: size optimization)"));
-static cl::opt<bool>
+             "(default: wide register masks or size optimization)"));
+static cl::opt<cl::boolOrDefault>
     EnableFoldAddressOffsets("riscc-fold-address-offsets", cl::Hidden,
-                             cl::init(false),
+                             cl::init(cl::boolOrDefault::BOU_UNSET),
                              cl::desc("Fold RISC-C address adjustments through "
                                       "arithmetic into memory offsets"));
 static cl::opt<bool> EnableLateSignMasks(
@@ -866,7 +870,9 @@ static bool removeRedundantExtensions(MachineFunction &MF) {
 // Keep the original definition as a COPY, so even a physical input is sampled
 // at the same point; subsequent copy propagation can remove the temporary.
 static bool foldAddressOffsets(MachineFunction &MF) {
-  if (!EnableFoldAddressOffsets || !MF.getRegInfo().isSSA())
+  const bool Default = EnableFoldAddressOffsets == cl::boolOrDefault::BOU_UNSET;
+  if (EnableFoldAddressOffsets == cl::boolOrDefault::BOU_FALSE ||
+      (Default && !MF.getFunction().hasOptSize()) || !MF.getRegInfo().isSSA())
     return false;
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
   const auto &TII = *STI.getInstrInfo();
@@ -962,6 +968,12 @@ static bool foldAddressOffsets(MachineFunction &MF) {
         }
       }
       if (!Safe || Memory.empty())
+        continue;
+      // For size, target read/modify/write addresses. Folding isolated loads
+      // can extend base lifetimes and disrupt load scheduling.
+      if (Default &&
+          (!llvm::any_of(Memory, [](auto *MI) { return MI->mayLoad(); }) ||
+           !llvm::any_of(Memory, [](auto *MI) { return MI->mayStore(); })))
         continue;
       DenseMap<MachineInstr *, int64_t> NewOffsets;
       for (MachineInstr *MI : Memory) {
@@ -1108,12 +1120,9 @@ static bool upperBitsAreUnused(MachineFunction &MF, MachineInstr &Original,
 }
 
 static bool removeUnusedUpperBits(MachineFunction &MF) {
-  // Removing a normalization can change coalescing and register pressure.
-  // Prefer the smaller instruction sequence for size; without a scheduling
-  // cost model it is not necessarily a win for speed-optimized functions.
+  const bool ForSpeed = EnableUnusedUpperBits == cl::boolOrDefault::BOU_UNSET &&
+                        !MF.getFunction().hasOptSize();
   if (EnableUnusedUpperBits == cl::boolOrDefault::BOU_FALSE ||
-      (EnableUnusedUpperBits == cl::boolOrDefault::BOU_UNSET &&
-       !MF.getFunction().hasOptSize()) ||
       !MF.getRegInfo().isSSA())
     return false;
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
@@ -1143,7 +1152,11 @@ static bool removeUnusedUpperBits(MachineFunction &MF) {
             break;
           }
       }
-      if (!Bits || Bits >= FullWidth)
+      // At speed levels only remove masks too wide for ANDI. These need a
+      // separate register and may keep a literal load live across a loop.
+      if (!Bits || Bits >= FullWidth ||
+          (ForSpeed &&
+           (Bits <= 8 || MI.getOpcode() != TII.getNativeOpcode(RISCC::AND))))
         continue;
       DenseMap<MachineInstr *, unsigned> Affected;
       if (!upperBitsAreUnused(MF, MI, Bits, Affected))
@@ -1297,6 +1310,12 @@ static bool foldPhysicalImmediateChains(MachineFunction &MF) {
   return Changed;
 }
 
+static bool isInvariantImmediate(unsigned Op) {
+  return Op == RISCC::ANDI || Op == RISCC::ANDI32 || Op == RISCC::ORI ||
+         Op == RISCC::ORI32 || Op == RISCC::XORI || Op == RISCC::XORI32 ||
+         Op == RISCC::ADDI || Op == RISCC::ADDI32;
+}
+
 // Hoist a pure two-address computation when its physical result register is
 // otherwise unchanged throughout the loop. This avoids creating a new live
 // virtual register or asking allocation to speculate about register pressure.
@@ -1305,11 +1324,6 @@ static bool hoistInvariantCopies(MachineFunction &MF) {
   const auto &TII = *STI.getInstrInfo();
   const auto &TRI = *STI.getRegisterInfo();
   unsigned MoveOp = TII.getNativeOpcode(RISCC::MOV);
-  auto IsImmediateOp = [](unsigned Op) {
-    return Op == RISCC::ANDI || Op == RISCC::ANDI32 || Op == RISCC::ORI ||
-           Op == RISCC::ORI32 || Op == RISCC::XORI || Op == RISCC::XORI32 ||
-           Op == RISCC::ADDI || Op == RISCC::ADDI32;
-  };
   MachineDominatorTree MDT(MF);
   MachineLoopInfo MLI(MDT);
   bool Changed = false;
@@ -1343,7 +1357,7 @@ static bool hoistInvariantCopies(MachineFunction &MF) {
       for (auto J = I; J != Header->end(); ++J) {
         if (isPhysicalValueBarrier(*J))
           break;
-        if (IsImmediateOp(J->getOpcode()) && J->getNumOperands() == 3 &&
+        if (isInvariantImmediate(J->getOpcode()) && J->getNumOperands() == 3 &&
             J->getOperand(0).getReg() == Dst &&
             J->getOperand(1).getReg() == Dst && !J->getOperand(1).isUndef()) {
           Op = &*J;
@@ -2140,10 +2154,714 @@ static bool foldReturnTransfers(MachineFunction &MF) {
   return Changed;
 }
 
+// LD T, [A]; ...; MOV S, D; MOV D, T  ->  MOV S, D; LD D, [A]; ...
+// Save the outgoing value before loading its replacement. Even volatile loads
+// retain their order, addresses and memory operands; only the save moves.
+static bool foldLoadHandoffs(MachineFunction &MF) {
+  if (!MF.getProperties().hasProperty(
+          MachineFunctionProperties::Property::TracksLiveness))
+    return false;
+  const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const auto &TII = *STI.getInstrInfo();
+  const auto &TRI = *STI.getRegisterInfo();
+  const unsigned LD = TII.getNativeOpcode(RISCC::LD);
+  const unsigned Mov = TII.getNativeOpcode(RISCC::MOV);
+  auto Plain = [](const MachineInstr &MI, unsigned Op, unsigned Count) {
+    return MI.getOpcode() == Op && MI.getNumOperands() == Count &&
+           !MI.isBundled() && !isPhysicalValueBarrier(MI) &&
+           !MI.getPreInstrSymbol() && !MI.getPostInstrSymbol() &&
+           !MI.peekDebugInstrNum() && MI.getOperand(1).isReg() &&
+           !MI.getOperand(1).isUndef();
+  };
+  auto TryFold = [&](MachineBasicBlock &MBB, MachineBasicBlock::iterator Copy,
+                     const LivePhysRegs &Live) {
+    if (Copy == MBB.begin() || !Plain(*Copy, Mov, 2) ||
+        !Copy->getOperand(1).isRenamable())
+      return false;
+    auto Save = std::prev(Copy);
+    if (!Plain(*Save, Mov, 2))
+      return false;
+    Register D = Copy->getOperand(0).getReg();
+    Register T = Copy->getOperand(1).getReg();
+    Register S = Save->getOperand(0).getReg();
+    if (Save->getOperand(1).getReg() != D || D == T || D == S || S == T ||
+        D == RISCC::R7 || S == RISCC::R7 || T == RISCC::R7 || Live.contains(T))
+      return false;
+    for (auto J = Save; J != MBB.begin();) {
+      if (!Plain(*--J, LD, 3))
+        return false;
+      Register Base = J->getOperand(1).getReg();
+      Register Out = J->getOperand(0).getReg();
+      if (Base == S || Out == S || Out == D)
+        return false;
+      if (Out == T) {
+        if (!J->getOperand(0).isRenamable())
+          return false;
+        J->getOperand(0).setReg(D);
+        MBB.splice(J, &MBB, Save);
+        return true;
+      }
+      if (Base == T || Base == D)
+        return false;
+    }
+    return false;
+  };
+  bool Changed = false;
+  for (MachineBasicBlock &MBB : MF) {
+    LivePhysRegs Live(TRI);
+    Live.addLiveOuts(MBB);
+    bool BlockChanged = false;
+    for (auto I = MBB.end(); I != MBB.begin();) {
+      --I;
+      if (TryFold(MBB, I, Live)) {
+        I = MBB.erase(I);
+        BlockChanged = true;
+      } else {
+        Live.stepBackward(*I);
+      }
+    }
+    if (BlockChanged) {
+      recomputeLivenessFlags(MBB);
+      Changed = true;
+    }
+  }
+  return Changed;
+}
+
+// MachineBasicBlock::size counts instructions, but the normal iterators
+// step over whole bundles. Check before indexing a short sequence.
+static bool hasBundles(const MachineBasicBlock &BB) {
+  return llvm::any_of(BB.instrs(), [](const MachineInstr &MI) {
+    return MI.isBundled() || MI.isBundle();
+  });
+}
+
+// Limit late unrolling to small, frequently repeated bodies. The entry
+// dispatch costs up to four instructions dynamically; pairing saves two
+// per complete pair. Larger clones have the same savings but can evict
+// hot code from the instruction cache. Budget includes setup and exits.
+static bool canDuplicateLoop(MachineBasicBlock &Loop, const RISCCInstrInfo &TII,
+                             unsigned ExtraBytes, BranchProbability MinProb) {
+  auto *Exit = Loop.getNextNode();
+  if (!Exit || Loop.empty() || Loop.succ_size() != 2 ||
+      !Loop.isSuccessor(&Loop) || !Loop.isSuccessor(Exit) || Loop.isEHPad() ||
+      Exit->isEHPad() || Loop.hasAddressTaken() || hasBundles(Loop) ||
+      MachineBranchProbabilityInfo().getEdgeProbability(&Loop, &Loop) < MinProb)
+    return false;
+  if (const auto *BB = Loop.getBasicBlock(); BB && BB->getTerminator())
+    if (auto *ID = BB->getTerminator()->getMetadata(LLVMContext::MD_loop))
+      if (findOptionMDForLoopID(ID, "llvm.loop.unroll.disable") ||
+          findOptionMDForLoopID(ID, "llvm.loop.disable_nonforced"))
+        return false;
+  auto &Br = Loop.back();
+  if (Br.getOpcode() != RISCC::BNEZ || Br.getNumOperands() != 2 ||
+      Br.getOperand(0).getMBB() != &Loop)
+    return false;
+  for (auto &MI : Loop) {
+    if (MI.peekDebugInstrNum() || MI.getPreInstrSymbol() ||
+        MI.getPostInstrSymbol() || MI.getFlag(MachineInstr::FrameSetup) ||
+        MI.getFlag(MachineInstr::FrameDestroy) ||
+        llvm::any_of(MI.operands(), [](const MachineOperand &MO) {
+          return MO.isReg() && (MO.isUndef() || MO.getSubReg());
+        }))
+      return false;
+    if (&MI == &Br)
+      break;
+    if (MI.getOpcode() == RISCC::LDPC || MI.isNotDuplicable() ||
+        MI.isTerminator() || MI.isCall() || MI.isInlineAsm() ||
+        (MI.isPseudo() && MI.getOpcode() != TII.getNativeOpcode(RISCC::MOV)) ||
+        MI.hasUnmodeledSideEffects() || MI.hasOrderedMemoryRef() ||
+        MI.getNumImplicitOperands() ||
+        llvm::any_of(MI.operands(), [](const MachineOperand &MO) {
+          return !MO.isReg() && !MO.isImm();
+        }))
+      return false;
+    ExtraBytes += TII.getInstSizeInBytes(MI);
+  }
+  return ExtraBytes <= 24;
+}
+
+// If the first use of P saves its old value in a dead T before P is
+// redefined, alternate their homes. In the first half swap every use and
+// definition after the save; in the second half the original names work.
+// Neither half needs the save. Both retain their original exit test.
+static bool rotateLoopCopies(MachineFunction &MF) {
+  if (MF.getFunction().hasOptSize() ||
+      MF.getFunction().hasFnAttribute(Attribute::Cold) ||
+      !MF.getProperties().hasProperty(
+          MachineFunctionProperties::Property::TracksLiveness))
+    return false;
+  const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const auto &TII = *STI.getInstrInfo();
+  const unsigned Mov = TII.getNativeOpcode(RISCC::MOV);
+  bool Changed = false;
+  for (MachineBasicBlock &Loop : MF) {
+    // Two copies removed, one branch and two exit instructions added.
+    if (!canDuplicateLoop(Loop, TII, 2, BranchProbability(3, 4)))
+      continue;
+    auto *Exit = Loop.getNextNode();
+    auto &Br = Loop.back();
+    MachineInstr *Save = nullptr;
+    Register T, P;
+    for (auto &MI : Loop) {
+      if (MI.getOpcode() != Mov || MI.getNumOperands() != 2)
+        continue;
+      T = MI.getOperand(0).getReg();
+      P = MI.getOperand(1).getReg();
+      if (T == P || T == RISCC::R0 || P == RISCC::R0 || T == RISCC::R7 ||
+          P == RISCC::R7 || !Loop.isLiveIn(P) || Loop.isLiveIn(T) ||
+          Exit->isLiveIn(T))
+        continue;
+      // T is dead on entry, so the swapped P cannot be read before its
+      // first definition. Check uses before defs even for two-address ops.
+      bool Defined = false, Used = false, SeenSave = false;
+      bool Valid = llvm::all_of(Loop, [&](const MachineInstr &I) {
+        if (&I == &MI) {
+          SeenSave = true;
+          return I.getOperand(0).isRenamable() && I.getOperand(1).isRenamable();
+        }
+        if (!Defined && I.readsRegister(P, STI.getRegisterInfo()))
+          return false;
+        for (const auto &MO : I.operands()) {
+          if (!MO.isReg() || (MO.getReg() != P && MO.getReg() != T))
+            continue;
+          if (!SeenSave || !MO.isRenamable())
+            return false;
+          if (MO.getReg() == T) {
+            if (MO.isDef())
+              return false;
+            Used = true;
+          } else if (MO.isDef())
+            Defined = true;
+        }
+        return true;
+      });
+      if (Valid && Defined && Used) {
+        Save = &MI;
+        break;
+      }
+    }
+    if (!Save)
+      continue;
+    auto *Even = MF.CreateMachineBasicBlock(Loop.getBasicBlock());
+    auto *OddExit = MF.CreateMachineBasicBlock();
+    MF.insert(Exit->getIterator(), Even);
+    MF.insert(Exit->getIterator(), OddExit);
+    for (auto LI : Loop.liveins())
+      if (LI.PhysReg != P.asMCReg())
+        Even->addLiveIn(LI);
+    Even->addLiveIn(T);
+    Even->sortUniqueLiveIns();
+    for (auto LI : Exit->liveins())
+      if (LI.PhysReg != P.asMCReg())
+        OddExit->addLiveIn(LI);
+    OddExit->addLiveIn(T);
+    OddExit->sortUniqueLiveIns();
+    for (auto S = Loop.succ_begin(); S != Loop.succ_end(); ++S)
+      Even->copySuccessor(&Loop, S);
+    Loop.replaceSuccessor(&Loop, Even);
+    Loop.replaceSuccessor(Exit, OddExit);
+    OddExit->addSuccessor(Exit);
+    for (auto &MI : Loop) {
+      if (&MI == Save)
+        continue;
+      Even->push_back(MF.CloneMachineInstr(&MI));
+      for (auto &MO : MI.operands())
+        if (MO.isReg() && (MO.getReg() == P || MO.getReg() == T))
+          MO.setReg(MO.getReg() == P ? T : P);
+    }
+    BuildMI(*Even, Even->end(), Br.getDebugLoc(), TII.get(RISCC::JMP8))
+        .addMBB(Exit);
+    BuildMI(*OddExit, OddExit->end(), Save->getDebugLoc(), TII.get(Mov), P)
+        .addReg(T);
+    Save->eraseFromParent();
+    Br.setDesc(TII.get(RISCC::BEQZ));
+    Br.getOperand(0).setMBB(OddExit);
+    recomputeLivenessFlags(Loop);
+    recomputeLivenessFlags(*Even);
+    recomputeLivenessFlags(*OddExit);
+    Changed = true;
+  }
+  return Changed;
+}
+
+// If the latch copies a loaded pointer into R0 just to branch, carry it in
+// R0 instead. Put the copy back to its original home in the load-use gap
+// at the top of the loop, using a dead register for the address chain.
+static bool fillLoopLoadGap(MachineFunction &MF) {
+  if (MF.getFunction().hasOptSize() ||
+      !MF.getProperties().hasProperty(
+          MachineFunctionProperties::Property::TracksLiveness))
+    return false;
+  const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const auto &TII = *STI.getInstrInfo();
+  const auto &TRI = *STI.getRegisterInfo();
+  const unsigned LD = TII.getNativeOpcode(RISCC::LD);
+  const unsigned Mov = TII.getNativeOpcode(RISCC::MOV);
+  MachineBranchProbabilityInfo MBPI;
+  bool Changed = false;
+  for (MachineBasicBlock &Latch : MF) {
+    if (Latch.pred_size() != 1 || Latch.succ_size() != 2 || Latch.size() < 3 ||
+        Latch.isEHPad() || Latch.hasAddressTaken())
+      continue;
+    auto *Head = *Latch.pred_begin();
+    if (Head == &Latch || Head->pred_size() != 2 || Head->size() < 3 ||
+        Head->isEHPad() || Head->hasAddressTaken() ||
+        Head->isLiveIn(RISCC::R0) || !Latch.isSuccessor(Head) ||
+        MBPI.getEdgeProbability(&Latch, Head) < BranchProbability(3, 4))
+      continue;
+    auto *Entry = *Head->pred_begin() == &Latch ? *std::next(Head->pred_begin())
+                                                : *Head->pred_begin();
+    if (Entry == Head || Entry->isEHPad() || hasBundles(Latch) ||
+        hasBundles(*Head))
+      continue;
+    auto Br = Latch.getFirstTerminator();
+    if (Br == Latch.end() || Br->getNumOperands() != 2 ||
+        Br->getOpcode() != RISCC::BNEZ || Br->getOperand(0).getMBB() != Head ||
+        (std::next(Br) != Latch.end() &&
+         (std::next(Br) != std::prev(Latch.end()) ||
+          Latch.back().getOpcode() != RISCC::JMP8 ||
+          Latch.back().getNumOperands() != 1)))
+      continue;
+    // Walk the reaching definitions rather than requiring adjacent LD/MOV.
+    // Redirecting the load must not clobber another use of the branch
+    // register or strand any use of its original destination.
+    auto Copy = Br;
+    while (Copy != Latch.begin()) {
+      --Copy;
+      if (Copy->modifiesRegister(RISCC::R0, &TRI) ||
+          isPhysicalValueBarrier(*Copy))
+        break;
+    }
+    if (Copy->getOpcode() != Mov || Copy->getNumOperands() != 2 ||
+        Copy->getOperand(0).getReg() != RISCC::R0)
+      continue;
+    Register Ptr = Copy->getOperand(1).getReg();
+    if (Ptr == RISCC::R0 || Ptr == RISCC::R7 ||
+        !Copy->getOperand(1).isRenamable() ||
+        llvm::any_of(Latch.successors(),
+                     [&](auto *BB) { return BB != Head && BB->isLiveIn(Ptr); }))
+      continue;
+    auto Next = Copy;
+    while (Next != Latch.begin()) {
+      --Next;
+      if (Next->modifiesRegister(Ptr, &TRI))
+        break;
+    }
+    if (Next->getOpcode() != LD || Next->getNumOperands() != 3 ||
+        Next->getOperand(0).getReg() != Ptr ||
+        !Next->getOperand(0).isRenamable() ||
+        std::any_of(std::next(Next), Br, [&](const MachineInstr &I) {
+          return &I != &*Copy &&
+                 (isPhysicalValueBarrier(I) || I.readsRegister(Ptr, &TRI) ||
+                  I.modifiesRegister(Ptr, &TRI) ||
+                  I.readsRegister(RISCC::R0, &TRI) ||
+                  I.modifiesRegister(RISCC::R0, &TRI));
+        }))
+      continue;
+    auto Load = Head->begin(), Use = std::next(Load);
+    if (Load->getOpcode() != LD || Load->getOperand(0).getReg() != RISCC::R0 ||
+        !Load->getOperand(1).isReg() || Load->getOperand(1).getReg() != Ptr ||
+        !Load->getOperand(0).isRenamable() ||
+        !Load->getOperand(1).isRenamable())
+      continue;
+    auto Adjust = Use;
+    while (Use != Head->end() &&
+           Use->getOpcode() == TII.getNativeOpcode(RISCC::ADDI) &&
+           Use->getOperand(0).getReg() == RISCC::R0 &&
+           Use->getOperand(1).getReg() == RISCC::R0 &&
+           Use->getOperand(0).isRenamable() && Use->getOperand(1).isRenamable())
+      ++Use;
+    if (Use == Head->end() || !Use->mayLoad() || Use->isPseudo() ||
+        Use->mayStore() || Use->getNumExplicitDefs() != 1 ||
+        Use->getNumOperands() < 2 || Use->getOperand(0).getReg() != RISCC::R0 ||
+        !Use->getOperand(1).isReg() ||
+        Use->getOperand(1).getReg() != RISCC::R0 ||
+        !Use->getOperand(1).isRenamable() || Use->getOperand(1).isTied() ||
+        llvm::any_of(llvm::drop_begin(Use->operands(), 2),
+                     [](const MachineOperand &MO) { return MO.isReg(); }))
+      continue;
+    auto Unsafe = [](const MachineInstr &MI) {
+      return isPhysicalValueBarrier(MI) || MI.isBundled() ||
+             MI.peekDebugInstrNum() || MI.getPreInstrSymbol() ||
+             MI.getPostInstrSymbol() || MI.getNumImplicitOperands() ||
+             llvm::any_of(MI.operands(), [](const MachineOperand &MO) {
+               return MO.isReg() && (MO.isUndef() || MO.getSubReg());
+             });
+    };
+    if (Unsafe(*Next) || Unsafe(*Copy) ||
+        std::any_of(Load, std::next(Use), Unsafe))
+      continue;
+    // A taken entry edge needs its own setup block. Only pay for this when
+    // we can also hoist an invariant two-address computation.
+    MachineInstr *Init = nullptr, *Op = nullptr;
+    Register Invariant;
+    if (Entry->succ_size() != 1 ||
+        Entry->getFirstTerminator() != Entry->end()) {
+      auto *Prev = Head->getPrevNode();
+      if (!Prev || Prev->empty() || !Prev->back().isBarrier() ||
+          Entry->succ_size() != 2 || Entry->empty() || hasBundles(*Entry) ||
+          !Entry->back().isConditionalBranch() ||
+          Entry->back().getNumOperands() != 2 ||
+          !Entry->back().getOperand(0).isMBB() ||
+          Entry->back().getOperand(0).getMBB() != Head)
+        continue;
+      auto End = Head->getFirstTerminator();
+      auto I = std::find_if(std::next(Use), End, [&](const MachineInstr &MI) {
+        return MI.getOpcode() == Mov && !Unsafe(MI);
+      });
+      if (I == End)
+        continue;
+      Init = &*I;
+      Invariant = Init->getOperand(0).getReg();
+      Register Src = Init->getOperand(1).getReg();
+      if (Invariant == RISCC::R7 || Invariant == RISCC::R0 ||
+          Invariant == Ptr || Head->isLiveIn(Invariant) || !Head->isLiveIn(Src))
+        continue;
+      auto J = std::find_if(std::next(I), End, [&](const MachineInstr &MI) {
+        return MI.readsRegister(Invariant, &TRI) ||
+               MI.modifiesRegister(Invariant, &TRI);
+      });
+      if (J == End || Unsafe(*J) || !isInvariantImmediate(J->getOpcode()) ||
+          J->getOperand(0).getReg() != Invariant ||
+          J->getOperand(1).getReg() != Invariant)
+        continue;
+      Op = &*J;
+      auto Clobbers = [&](const MachineInstr &MI) {
+        return MI.isCall() || MI.isInlineAsm() ||
+               MI.hasUnmodeledSideEffects() || MI.modifiesRegister(Src, &TRI) ||
+               (&MI != Init && &MI != Op &&
+                MI.modifiesRegister(Invariant, &TRI));
+      };
+      if (llvm::any_of(*Head, Clobbers) || llvm::any_of(Latch, Clobbers))
+        continue;
+    }
+    LivePhysRegs Live(TRI);
+    Live.addLiveIns(*Head);
+    Register Tmp;
+    for (MCPhysReg R : *STI.getGPRClass())
+      if (R != RISCC::R0 && R != RISCC::R7 && R != Ptr && R != Invariant &&
+          (MF.getFrameInfo().isCalleeSavedInfoValid() ||
+           !TRI.isCalleeSavedPhysReg(R, MF)) &&
+          Live.available(MF.getRegInfo(), R)) {
+        Tmp = R;
+        break;
+      }
+    if (!Tmp)
+      continue;
+    if (Init) {
+      auto *Setup = MF.CreateMachineBasicBlock();
+      MF.insert(Head->getIterator(), Setup);
+      Entry->ReplaceUsesOfBlockWith(Head, Setup);
+      Setup->addSuccessor(Head);
+      for (auto LI : Head->liveins())
+        Setup->addLiveIn(LI);
+      Setup->splice(Setup->end(), Head, Init->getIterator());
+      Setup->splice(Setup->end(), Head, Op->getIterator());
+      Init->setDebugLoc(DebugLoc());
+      Op->setDebugLoc(DebugLoc());
+      Head->addLiveIn(Invariant);
+      Latch.addLiveIn(Invariant);
+      Latch.sortUniqueLiveIns();
+      Entry = Setup;
+    }
+    Entry->splice(Entry->end(), &Latch, Copy);
+    Copy->setDebugLoc(DebugLoc());
+    Next->getOperand(0).setReg(RISCC::R0);
+    Load->getOperand(0).setReg(Tmp);
+    Load->getOperand(1).setReg(RISCC::R0);
+    for (auto I = Adjust; I != Use; ++I) {
+      I->getOperand(0).setReg(Tmp);
+      I->getOperand(1).setReg(Tmp);
+    }
+    Use->getOperand(1).setReg(Tmp);
+    BuildMI(*Head, Adjust, Load->getDebugLoc(), TII.get(Mov), Ptr)
+        .addReg(RISCC::R0);
+    Head->removeLiveIn(Ptr);
+    Head->addLiveIn(RISCC::R0);
+    Head->sortUniqueLiveIns();
+    recomputeLivenessFlags(*Entry);
+    recomputeLivenessFlags(*Head);
+    recomputeLivenessFlags(Latch);
+    Changed = true;
+  }
+  return Changed;
+}
+
+// A destructive load can leave a pointer bouncing between registers at a
+// loop join: P = T on the backedge, then T = P; P = load [P] at the head.
+// Keep T live across the edge and initialize it only on the entry path.
+static bool keepLoadBaseAtJoin(MachineFunction &MF) {
+  if (!MF.getProperties().hasProperty(
+          MachineFunctionProperties::Property::TracksLiveness))
+    return false;
+  const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const auto &TII = *STI.getInstrInfo();
+  const auto &TRI = *STI.getRegisterInfo();
+  const unsigned Mov = TII.getNativeOpcode(RISCC::MOV);
+  auto IsCopy = [&](const MachineInstr &MI) {
+    return MI.getOpcode() == Mov && MI.getNumOperands() == 2 &&
+           !MI.getOperand(1).isUndef() && !isPhysicalValueBarrier(MI) &&
+           !MI.getPreInstrSymbol() && !MI.getPostInstrSymbol() &&
+           !MI.peekDebugInstrNum();
+  };
+  bool Changed = false;
+  for (auto &Head : MF) {
+    if (Head.pred_size() != 2 || Head.hasAddressTaken() || Head.isEHPad() ||
+        hasBundles(Head))
+      continue;
+    auto *Entry = *Head.pred_begin(), *Latch = *std::next(Head.pred_begin());
+    if (Entry->succ_size() != 1)
+      std::swap(Entry, Latch);
+    if (Entry == &Head || Latch == &Head || Entry == Latch ||
+        Entry->succ_size() != 1 || Latch->succ_size() != 2 ||
+        hasBundles(*Entry) || hasBundles(*Latch))
+      continue;
+    auto Insert = Entry->getFirstTerminator();
+    if (Insert != Entry->end() &&
+        (Insert != std::prev(Entry->end()) ||
+         !Insert->isUnconditionalBranch() || Insert->getNumOperands() != 1))
+      continue;
+    // Either predecessor can be the fallthrough. Look through independent
+    // operations before the save and between the save and destructive load.
+    auto Save = llvm::find_if(Head, IsCopy);
+    if (Save == Head.end())
+      continue;
+    Register T = Save->getOperand(0).getReg(), P = Save->getOperand(1).getReg();
+    if (P == T || P == RISCC::R7 || T == RISCC::R7 || !Head.isLiveIn(P) ||
+        Head.isLiveIn(T) ||
+        llvm::any_of(Latch->successors(), [&](const MachineBasicBlock *BB) {
+          return BB != &Head && BB->isLiveIn(P);
+        }))
+      continue;
+    auto Touches = [&](const MachineInstr &I) {
+      return isPhysicalValueBarrier(I) || I.readsRegister(P, &TRI) ||
+             I.modifiesRegister(P, &TRI) || I.readsRegister(T, &TRI) ||
+             I.modifiesRegister(T, &TRI);
+    };
+    if (std::any_of(Head.begin(), Save, Touches))
+      continue;
+    auto Load = std::find_if(std::next(Save), Head.end(), Touches);
+    if (Load == Head.end() || !Load->mayLoad() || Load->mayStore() ||
+        Load->isPseudo() || Load->getNumExplicitDefs() != 1 ||
+        Load->getNumOperands() < 2 || Load->getOperand(0).getReg() != P ||
+        !Load->getOperand(1).isReg() || Load->getOperand(1).getReg() != P ||
+        !Load->getOperand(1).isRenamable() || Load->getOperand(1).isTied() ||
+        Load->getOperand(1).isUndef() || isPhysicalValueBarrier(*Load) ||
+        Load->getNumImplicitOperands() ||
+        llvm::any_of(llvm::drop_begin(Load->operands(), 2),
+                     [](const MachineOperand &MO) { return MO.isReg(); }))
+      continue;
+    for (auto &MI : llvm::reverse(*Latch)) {
+      if (IsCopy(MI) && MI.getOperand(0).getReg() == P &&
+          std::none_of(
+              Latch->instr_begin(), MI.getIterator(),
+              [](const MachineInstr &I) { return I.isTerminator(); }) &&
+          MI.getOperand(1).getReg() == T) {
+        Entry->splice(Insert, &Head, Save);
+        Load->getOperand(1).setReg(T);
+        MI.eraseFromParent();
+        Head.removeLiveIn(P);
+        Head.addLiveIn(T);
+        Head.sortUniqueLiveIns();
+        for (auto *BB : {Entry, Latch, &Head})
+          recomputeLivenessFlags(*BB);
+        Changed = true;
+        break;
+      }
+      if (MI.readsRegister(P, &TRI) || MI.modifiesRegister(P, &TRI) ||
+          MI.modifiesRegister(T, &TRI) || MI.isDebugInstr() || MI.isInlineAsm())
+        break;
+    }
+  }
+  return Changed;
+}
+
+// Pair load-fed reductions after allocation without extending live ranges.
+// Track data from loads to a read-modify-write of a loop-carried register.
+// The only operation removed from the first half is a control-only decrement.
+// Odd counts enter the second half with N+1. Decrementing by two then
+// works for both entry paths, including N=1 and modular wraparound.
+static bool pairCountedReductions(MachineFunction &MF) {
+  const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  if (MF.getTarget().getOptLevel() != CodeGenOptLevel::Aggressive ||
+      MF.getFunction().hasOptSize() ||
+      MF.getFunction().hasFnAttribute(Attribute::Cold) || STI.isNano() ||
+      !MF.getProperties().hasProperty(
+          MachineFunctionProperties::Property::TracksLiveness))
+    return false;
+  const auto &TII = *STI.getInstrInfo();
+  const auto &TRI = *STI.getRegisterInfo();
+  const unsigned Mov = TII.getNativeOpcode(RISCC::MOV);
+  const unsigned AddI = TII.getNativeOpcode(RISCC::ADDI);
+  struct Candidate {
+    MachineBasicBlock *Loop;
+    MachineInstr *Copy, *Dec;
+    SmallVector<MachineInstr *, 8> Body;
+  };
+  SmallVector<Candidate, 2> Candidates;
+  for (MachineBasicBlock &Loop : MF) {
+    auto *Entry = Loop.getPrevNode();
+    // Five setup instructions minus the omitted decrement.
+    if (!Entry || Loop.pred_size() != 2 || Entry->succ_size() != 1 ||
+        !Entry->isSuccessor(&Loop) ||
+        Entry->getFirstTerminator() != Entry->end() || Entry->isEHPad() ||
+        hasBundles(*Entry) ||
+        !canDuplicateLoop(Loop, TII, 8, BranchProbability(7, 8)))
+      continue;
+    auto &Br = Loop.back();
+    // The setup must leave an intact copy of N outside the branch register.
+    MachineInstr *Copy = nullptr;
+    for (auto &MI : llvm::reverse(*Entry)) {
+      if (MI.modifiesRegister(RISCC::R0, &TRI)) {
+        if (MI.getOpcode() == Mov && MI.getNumOperands() == 2 &&
+            !MI.getOperand(1).isUndef())
+          Copy = &MI;
+        break;
+      }
+    }
+    if (!Copy)
+      continue;
+    Register N = Copy->getOperand(1).getReg();
+    if (N == RISCC::R0 || N == RISCC::R7 ||
+        llvm::any_of(
+            make_range(std::next(Copy->getIterator()), Entry->instr_end()),
+            [&](const MachineInstr &MI) {
+              return MI.modifiesRegister(N, &TRI);
+            }))
+      continue;
+    MachineInstr *Dec = nullptr;
+    SmallVector<MachineInstr *, 8> Body;
+    SmallVector<Register, 8> Loaded, Defined;
+    bool Reduction = false;
+    bool Legal = llvm::all_of(Loop, [&](MachineInstr &MI) {
+      if (&MI == &Br)
+        return true;
+      if (MI.mayStore() || MI.getNumExplicitDefs() != 1 ||
+          !STI.getGPRClass()->contains(MI.getOperand(0).getReg()) ||
+          MI.getOperand(0).getReg() == RISCC::R7)
+        return false;
+      Register D = MI.getOperand(0).getReg();
+      if (D == RISCC::R0 || MI.readsRegister(RISCC::R0, &TRI)) {
+        if (Dec || MI.getOpcode() != AddI || D != RISCC::R0 ||
+            MI.getOperand(1).getReg() != D || MI.getOperand(2).getImm() != -1)
+          return false;
+        Dec = &MI;
+        return true;
+      }
+      bool FromLoad = llvm::any_of(Loaded, [&](Register R) {
+        return R != D && MI.readsRegister(R, &TRI);
+      });
+      bool ReadsDest = MI.readsRegister(D, &TRI);
+      if (FromLoad && ReadsDest && Loop.isLiveIn(D) &&
+          !llvm::is_contained(Defined, D))
+        Reduction = true;
+      Defined.push_back(D);
+      if (MI.mayLoad() || FromLoad) {
+        if (!llvm::is_contained(Loaded, D))
+          Loaded.push_back(D);
+      } else if (!ReadsDest)
+        llvm::erase(Loaded, D);
+      Body.push_back(&MI);
+      return true;
+    });
+    if (!Legal || !Dec || !Reduction)
+      continue;
+    // If removing the decrement exposes a load-use stall, move a later
+    // independent ALU instruction into the gap. Respect RAW, WAR and WAW.
+    auto Gap = llvm::find_if(Body, [&](MachineInstr *MI) {
+      return MI->getIterator() == std::next(Dec->getIterator());
+    });
+    if (Gap != Body.begin() && Gap != Body.end() &&
+        (*std::prev(Gap))->mayLoad() &&
+        (*Gap)->readsRegister((*std::prev(Gap))->getOperand(0).getReg(),
+                              &TRI)) {
+      Register Result = (*std::prev(Gap))->getOperand(0).getReg();
+      auto Fill = std::next(Gap);
+      for (; Fill != Body.end(); ++Fill) {
+        auto &MI = **Fill;
+        if (MI.mayLoad() || MI.readsRegister(Result, &TRI))
+          continue;
+        Register D = MI.getOperand(0).getReg();
+        if (std::none_of(Gap, Fill, [&](MachineInstr *I) {
+              Register Def = I->getOperand(0).getReg();
+              return Def == D || I->readsRegister(D, &TRI) ||
+                     MI.readsRegister(Def, &TRI);
+            }))
+          break;
+      }
+      if (Fill == Body.end())
+        continue;
+      std::rotate(Gap, Fill, std::next(Fill));
+    }
+    Candidates.push_back({&Loop, Copy, Dec, std::move(Body)});
+  }
+  if (Candidates.empty())
+    return false;
+  // Each pair needs its own parity dispatch. Spend the function growth
+  // budget on the hottest reduction, not whichever appears first in layout.
+  auto Best = Candidates.begin();
+  if (Candidates.size() > 1) {
+    MachineDominatorTree MDT(MF);
+    MachineLoopInfo MLI(MDT);
+    MachineBranchProbabilityInfo MBPI;
+    MachineBlockFrequencyInfo Freq(MF, MBPI, MLI);
+    Best = llvm::max_element(
+        Candidates, [&](const Candidate &A, const Candidate &B) {
+          return Freq.getBlockFreq(A.Loop) < Freq.getBlockFreq(B.Loop);
+        });
+  }
+  auto &Loop = *Best->Loop;
+  auto *Entry = Loop.getPrevNode();
+  auto &Br = Loop.back();
+  Register N = Best->Copy->getOperand(1).getReg();
+  auto *Odd = MF.CreateMachineBasicBlock();
+  auto *Even = MF.CreateMachineBasicBlock();
+  auto *First = MF.CreateMachineBasicBlock(Loop.getBasicBlock());
+  for (auto *BB : {Odd, Even, First}) {
+    MF.insert(Loop.getIterator(), BB);
+    for (auto LI : Loop.liveins())
+      if (BB == First || LI.PhysReg != RISCC::R0)
+        BB->addLiveIn(LI);
+    if (BB != First)
+      BB->addLiveIn(N);
+    BB->sortUniqueLiveIns();
+  }
+  Entry->removeSuccessor(&Loop);
+  Entry->addSuccessor(Odd, BranchProbability(1, 2));
+  Entry->addSuccessor(Even, BranchProbability(1, 2));
+  Odd->addSuccessor(&Loop);
+  Even->addSuccessor(First);
+  First->addSuccessor(&Loop);
+  Loop.replaceSuccessor(&Loop, First);
+  DebugLoc DL = Best->Copy->getDebugLoc();
+  BuildMI(*Entry, Entry->end(), DL, TII.get(TII.getNativeOpcode(RISCC::ANDI)),
+          RISCC::R0)
+      .addReg(RISCC::R0)
+      .addImm(1);
+  BuildMI(*Entry, Entry->end(), DL, TII.get(RISCC::BEQZ)).addMBB(Even);
+  BuildMI(*Odd, Odd->end(), DL, TII.get(TII.getNativeOpcode(RISCC::CMPI)))
+      .addReg(N)
+      .addImm(-1);
+  BuildMI(*Odd, Odd->end(), DL, TII.get(RISCC::JMP8)).addMBB(&Loop);
+  BuildMI(*Even, Even->end(), DL, TII.get(Mov), RISCC::R0).addReg(N);
+  for (MachineInstr *MI : Best->Body)
+    First->push_back(MF.CloneMachineInstr(MI));
+  Best->Dec->getOperand(2).setImm(-2);
+  Best->Dec->setFlags(0);
+  Br.getOperand(0).setMBB(First);
+  for (auto *BB : {Entry, Odd, Even, First, &Loop})
+    recomputeLivenessFlags(*BB);
+  return true;
+}
+
 static bool optimizePhysicalRegisters(MachineFunction &MF) {
   bool Changed = EnableBranchCopyPaths && coalesceLoopBranchCopyPaths(MF);
   Changed |= EnableLoopBranchRegister && keepLoopBranchValueInR0(MF);
   Changed |= EnableInvariantCopies && hoistInvariantCopies(MF);
+  Changed |= foldLoadHandoffs(MF);
+  Changed |= rotateLoopCopies(MF);
+  Changed |= fillLoopLoadGap(MF);
   Changed |= enableLocalCopies(MF) && coalesceRISCCLocalCopies(MF);
   Changed |= EnableAffineValues && foldPhysicalImmediateChains(MF);
   Changed |= foldR0ImmediateAdds(MF);
@@ -2151,6 +2869,119 @@ static bool optimizePhysicalRegisters(MachineFunction &MF) {
   Changed |= foldRISCCAdds(MF);
   Changed |= EnableConstantSynthesis && synthesizeUnsharedConstants(MF);
   Changed |= foldReturnTransfers(MF);
+  return Changed;
+}
+
+// Legalization splits shifts into eight-bit chunks. When several shifts of
+// the same word are needed, use the smaller results as stepping stones, e.g.
+// x >> 6, x >> 11, x >> 25 need only four shifts (6, 5, 8, 6).
+static bool shareShiftChains(MachineFunction &MF) {
+  const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  if (!STI.hasWideShift() || !MRI.isSSA())
+    return false;
+  const auto &TII = *STI.getInstrInfo();
+  const unsigned Left = TII.getNativeOpcode(RISCC::SLLI);
+  const unsigned Right = TII.getNativeOpcode(RISCC::SRLI);
+  const unsigned Bits = STI.isRC32() ? 32 : 16;
+  bool Changed = false;
+  for (MachineBasicBlock &BB : MF) {
+    struct Shift {
+      MachineInstr *MI;
+      unsigned Amount;
+    };
+    SmallVector<SmallVector<Shift, 6>, 8> Groups;
+    DenseMap<std::pair<Register, unsigned>, unsigned> Roots;
+    DenseMap<Register, std::pair<unsigned, unsigned>> Steps;
+    for (MachineInstr &MI : BB) {
+      // Do not extend shift live ranges across memory operations (notably
+      // interleaved table lookups) or across scheduling barriers.
+      if (MI.mayLoadOrStore() || MI.isCall() || MI.isInlineAsm() ||
+          MI.hasUnmodeledSideEffects() || MI.isTerminator()) {
+        Roots.clear();
+        Steps.clear();
+        continue;
+      }
+      unsigned Op = MI.getOpcode();
+      if ((Op != Left && Op != Right) || MI.getNumOperands() != 3 ||
+          MI.isBundled() || MI.getFlags() || MI.peekDebugInstrNum() ||
+          MI.getPreInstrSymbol() || MI.getPostInstrSymbol() ||
+          !MI.getOperand(2).isImm() || MI.getOperand(2).getImm() < 1 ||
+          MI.getOperand(2).getImm() > 8 || MI.getOperand(1).isUndef() ||
+          MI.getOperand(0).getSubReg() || MI.getOperand(1).getSubReg())
+        continue;
+      Register Dst = MI.getOperand(0).getReg(), Src = MI.getOperand(1).getReg();
+      if (!Dst.isVirtual() || !Src.isVirtual())
+        continue;
+      unsigned Amount = MI.getOperand(2).getImm(), Group;
+      auto It = Steps.find(Src);
+      if (It != Steps.end() &&
+          Groups[It->second.first].front().MI->getOpcode() == Op &&
+          Amount + It->second.second < Bits) {
+        Group = It->second.first;
+        Amount += It->second.second;
+      } else {
+        auto [Root, Inserted] = Roots.try_emplace({Src, Op}, Groups.size());
+        if (Inserted)
+          Groups.emplace_back();
+        Group = Root->second;
+      }
+      Groups[Group].push_back({&MI, Amount});
+      Steps[Dst] = {Group, Amount};
+    }
+    for (auto &Group : Groups) {
+      if (Group.size() < 3 || Group.size() > 12)
+        continue;
+      SmallVector<Shift, 4> Results;
+      for (Shift S : Group) {
+        Register Dst = S.MI->getOperand(0).getReg();
+        if (llvm::any_of(MRI.use_instructions(Dst), [&](MachineInstr &Use) {
+              return !llvm::any_of(Group,
+                                   [&](Shift T) { return T.MI == &Use; });
+            }))
+          Results.push_back(S);
+      }
+      if (Results.size() < 2)
+        continue;
+      llvm::sort(Results, [](Shift A, Shift B) { return A.Amount < B.Amount; });
+      unsigned Cost = 0, Prev = 0;
+      for (Shift S : Results) {
+        if (S.Amount == Prev) {
+          Cost = Group.size();
+          break;
+        }
+        Cost += divideCeil(S.Amount - Prev, 8u);
+        Prev = S.Amount;
+      }
+      // Identical prefixes will already be folded by MachineCSE. Do not
+      // lengthen live ranges unless rechunking beats that baseline.
+      uint32_t Distinct = 0;
+      for (Shift S : Group)
+        Distinct |= 1u << S.Amount;
+      if (Cost >= unsigned(llvm::popcount(Distinct)))
+        continue;
+      MachineInstr *First = Group.front().MI;
+      Register Src = First->getOperand(1).getReg();
+      Prev = 0;
+      for (Shift S : Results) {
+        while (Prev < S.Amount) {
+          unsigned Delta = std::min(8u, S.Amount - Prev);
+          Prev += Delta;
+          Register Dst = Prev == S.Amount
+                             ? S.MI->getOperand(0).getReg()
+                             : MRI.createVirtualRegister(STI.getGPRClass());
+          BuildMI(BB, First, S.MI->getDebugLoc(), First->getDesc(), Dst)
+              .addReg(Src)
+              .addImm(Delta);
+          MRI.clearKillFlags(Src);
+          Src = Dst;
+        }
+      }
+      for (Shift S : Group)
+        S.MI->eraseFromParent();
+      Changed = true;
+    }
+  }
   return Changed;
 }
 
@@ -2170,6 +3001,7 @@ public:
     Changed |= removeUnusedUpperBits(MF);
     Changed |= foldAddressOffsets(MF);
     Changed |= delayAddsAcrossCalls(MF);
+    Changed |= shareShiftChains(MF);
     return placeRISCCAddsOperands(MF) || Changed;
   }
 };
@@ -2196,16 +3028,14 @@ public:
   StringRef getPassName() const override {
     return "RISC-C return transfer optimizations";
   }
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.setPreservesCFG();
-    MachineFunctionPass::getAnalysisUsage(AU);
-  }
   bool runOnMachineFunction(MachineFunction &MF) override {
     bool Changed = enableLocalCopies(MF) && MF.getFunction().hasOptSize() &&
                    coalesceRISCCLocalCopies(MF);
     Changed |= removeSignBranchShifts(MF);
     Changed |= optimizeLateSignMasks(MF);
-    return foldReturnTransfers(MF) || Changed;
+    Changed |= foldReturnTransfers(MF);
+    Changed |= keepLoadBaseAtJoin(MF);
+    return pairCountedReductions(MF) || Changed;
   }
 };
 } // namespace
@@ -2224,6 +3054,7 @@ RISCCMachineOptimizePass::run(MachineFunction &MF,
   Changed |= removeUnusedUpperBits(MF);
   Changed |= foldAddressOffsets(MF);
   Changed |= delayAddsAcrossCalls(MF);
+  Changed |= shareShiftChains(MF);
   Changed |= placeRISCCAddsOperands(MF);
   return Changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
 }
@@ -2255,5 +3086,7 @@ RISCCReturnOptimizePass::run(MachineFunction &MF,
   Changed |= removeSignBranchShifts(MF);
   Changed |= optimizeLateSignMasks(MF);
   Changed |= foldReturnTransfers(MF);
+  Changed |= keepLoadBaseAtJoin(MF);
+  Changed |= pairCountedReductions(MF);
   return Changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
 }

@@ -1,0 +1,74 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed -E 's/\b(MOV|LDB|ADDI|ADD|MUL)\b/\132/g' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s
+# RUN: llc -O2 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/) {/) optsize {/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/loop.hint/llvm.loop.unroll.disable/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/(load/(volatile load/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/MUL $r1/MUL $r0/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/ADD $r3, $r4/ADD $r3, $r6/; /^    \$r2 = ADDI/d' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/ADD $r3, $r4/ADD $r3, $r6/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=FALLBACK
+# RUN: sed 's/^    $r0 = MOV $r5/    $r0 = MOV $r5\n    $r5 = MOV $r4/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+
+# CHECK: ANDI{{(32)?}} {{.*}}$r0, 1
+# CHECK-NEXT: BEQZ %bb.[[EVEN:[0-9]+]]
+# CHECK: CMPI{{(32)?}} {{.*}}$r5, -1
+# CHECK-NEXT: JMP8 %bb.[[SECOND:[0-9]+]]
+# CHECK: bb.[[EVEN]]:
+# CHECK: $r0 = MOV{{(32)?}} {{.*}}$r5
+# CHECK: bb.[[FIRST:[0-9]+]].loop:
+# CHECK: $r5 = LDB
+# CHECK-NEXT: $r1 = LDB
+# CHECK-NEXT: $r3 = ADD
+# CHECK-NEXT: $r5 = MUL
+# CHECK-NEXT: $r6 = ADD
+# CHECK-NEXT: $r2 = ADDI
+# CHECK: bb.[[SECOND]].loop:
+# CHECK: $r5 = LDB
+# CHECK-NEXT: $r1 = LDB
+# CHECK-NEXT: $r0 = ADDI{{(32)?}} {{.*}}$r0, -2
+# CHECK: BNEZ %bb.[[FIRST]],
+# FALLBACK: $r1 = LDB
+# FALLBACK-NEXT: $r2 = ADDI
+# FALLBACK-NEXT: $r5 = MUL
+# FALLBACK-NEXT: $r6 = ADD
+# FALLBACK-NEXT: $r3 = ADD
+# KEEP-NOT: ANDI
+# KEEP: $r0 = ADDI $r0, -1
+# KEEP: BNEZ %bb.1
+--- |
+  define void @dot() {
+  entry:
+    br label %loop
+  loop:
+    br i1 undef, label %loop, label %exit, !llvm.loop !0
+  exit:
+    ret void
+  }
+  !0 = distinct !{!0, !1}
+  !1 = !{!"loop.hint"}
+...
+---
+name: dot
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0.entry:
+    liveins: $r2, $r3, $r4, $r5, $r6, $s7
+    successors: %bb.1
+    $r0 = MOV $r5
+  bb.1.loop:
+    liveins: $r0, $r2, $r3, $r4, $r6, $s7
+    successors: %bb.1(0x70000000), %bb.2(0x10000000)
+    $r5 = LDB $r2 :: (load (s8))
+    $r1 = LDB $r3 :: (load (s8))
+    $r0 = ADDI $r0, -1
+    $r5 = MUL $r1, $r5
+    $r6 = ADD $r5, $r6
+    $r3 = ADD $r3, $r4
+    $r2 = ADDI $r2, 1
+    BNEZ %bb.1, implicit $r0
+  bb.2.exit:
+    liveins: $r6, $s7
+    RETS implicit $s7, implicit $r6
+...

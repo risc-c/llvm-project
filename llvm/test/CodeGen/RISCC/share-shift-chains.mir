@@ -1,0 +1,62 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-machine-optimize -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed -E 's/\b(SRLI|SLLI|XOR|LD|gpr)\b/\132/g' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s
+
+# CHECK-LABEL: name: right
+# CHECK: %1:{{gpr(32)?}} = SRLI{{(32)?}} %0, 6
+# CHECK-NEXT: %3:{{gpr(32)?}} = SRLI{{(32)?}} %1, 5
+# CHECK-NOT: SRLI
+# CHECK: XOR
+---
+name: right
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $s7
+    %0:gpr = COPY $r1
+    %1:gpr = SRLI %0, 6
+    %2:gpr = SRLI %0, 8
+    %3:gpr = SRLI killed %2, 3
+    %4:gpr = XOR killed %1, killed %3
+    $r1 = COPY %4
+    RETS implicit $s7, implicit $r1
+...
+# CHECK-LABEL: name: left
+# CHECK: %3:{{gpr(32)?}} = SLLI{{(32)?}} %0, 7
+# CHECK-NEXT: %2:{{gpr(32)?}} = SLLI{{(32)?}} %3, 6
+# CHECK-NOT: SLLI
+# CHECK: XOR
+---
+name: left
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $s7
+    %0:gpr = COPY $r1
+    %1:gpr = SLLI %0, 8
+    %2:gpr = SLLI %1, 5
+    %3:gpr = SLLI %0, 7
+    %4:gpr = XOR %2, %3
+    $r1 = COPY %4
+    RETS implicit $s7, implicit $r1
+...
+# CHECK-LABEL: name: interleaved_load
+# CHECK: SRLI{{(32)?}} %0, 6
+# CHECK: LD{{(32)?}} %1, 0
+# CHECK: SRLI{{(32)?}} %0, 8
+# CHECK: SRLI{{(32)?}} %3, 3
+---
+name: interleaved_load
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $s7
+    %0:gpr = COPY $r1
+    %1:gpr = SRLI %0, 6
+    %2:gpr = LD %1, 0
+    %3:gpr = SRLI %0, 8
+    %4:gpr = SRLI %3, 3
+    %5:gpr = XOR %2, %4
+    $r1 = COPY %5
+    RETS implicit $s7, implicit $r1
+...
