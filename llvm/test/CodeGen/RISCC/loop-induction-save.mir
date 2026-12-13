@@ -5,6 +5,20 @@
 # RUN: sed '/^    BNEZ/i\    ST $r2, $r3, 0' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
 # RUN: sed '/^    BNEZ/i\    $r4 = ADDI $r4, 1' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
 
+# Without the entry copy, only a hot loop at -O3 warrants an extra exit ADDI.
+# RUN: sed 's/liveins: $r2, $r3, $s7/liveins: $r4, $r3, $s7/; /renamable $r4 = MOV/d' %s > %t.mir
+# RUN: llc -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs %t.mir -o - | FileCheck %s --check-prefix=EXIT
+# RUN: sed -E 's/\b(MOV|LD|ADDI|XOR|ST)\b/\132/g; s/s16/s32/g; s/, 2 ::/, 4 ::/g; s/, -6$/, -12/' %t.mir | llc -x mir -O3 -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=EXIT
+# RUN: llc -O2 -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs %t.mir -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/0x70000000/0x60000000/; s/0x10000000/0x20000000/' %t.mir | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+
+# EXIT: bb.1:
+# EXIT-NOT: MOV
+# EXIT: $r4 = ADDI{{(32)?}} {{.*}}$r4, -[[STEP:6|12]]
+# EXIT: bb.2:
+# EXIT: $r2 = MOV{{(32)?}} {{.*}}$r4
+# EXIT-NEXT: {{.*}}$r2 = ADDI{{(32)?}} {{.*}}$r2, [[STEP]]
+
 # Carry the original pointer through a reverse scan with two loads. Both
 # the last address and its successor are observable after the loop.
 # CHECK-LABEL: name: reverse_scan

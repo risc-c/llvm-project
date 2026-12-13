@@ -1,0 +1,74 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=postmisched -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed -E 's/\b(MOV|LD|ST|LDB|XORI|ADDI)\b/\132/g; s/i16/i32/g; s/s16/s32/g; s/, 2 ::/, 4 ::/' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s
+# RUN: sed 's/ptr %%step, ptr %other/ptr %%step, ptr %%slot/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/(store /(volatile store /' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/(load (s8) from/(load unordered (s8) from/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/) {/) optsize {/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/renamable $r2 = XORI/$r2 = XORI/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/liveins: $r1, $r3/liveins: $r0, $r4, $r5, $r6, $r1, $r3/; s/$r0 = MOV renamable $r2/ST $r2, $r0, 0/; s/implicit $r2, implicit $r0/implicit $r2, implicit $r0, implicit $r4, implicit $r5, implicit $r6/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+
+# A cyclic pointer PHI with two incoming argument roots is disjoint from
+# a stack slot. Introducing even one local root must prevent the motion.
+# CHECK-LABEL: name: histogram
+# CHECK: [[T:\$r[0-6]]] = LD{{(32)?}} {{.*}}$r1, 0
+# CHECK-NEXT: {{.*}}$r2 = LDB{{(32)?}} {{.*}}$r3
+# CHECK-NEXT: {{.*}}[[T]] = XORI{{(32)?}} {{.*}}[[T]], 5
+# CHECK-NEXT: ST{{(32)?}} {{.*}}[[T]], {{.*}}$r1, 0
+# KEEP-LABEL: name: histogram
+# KEEP: ST {{.*}}$r2, {{.*}}$r1, 0
+# KEEP-NEXT: {{.*}}$r2 = LDB
+
+# Preserve the original base of the first load and the MFS destination.
+# CHECK-LABEL: name: chase
+# CHECK: [[P:\$r[0-6]]] = LD{{(32)?}} {{.*}}$r2, 0
+# CHECK-NEXT: $r2 = MFS {{.*}}$s3
+# CHECK-NEXT: {{.*}}[[P]] = LD{{(32)?}} {{.*}}[[P]],
+# CHECK-NEXT: {{.*}}$r2 = ADDI{{(32)?}} {{.*}}$r2, -3
+# CHECK-NEXT: {{.*}}$r1 = LDB{{(32)?}} {{.*}}[[P]]
+# CHECK-NEXT: $s3 = MTS {{.*}}$r2
+--- |
+  define void @histogram(ptr %in, ptr %other, i1 %cond) {
+  entry:
+    %local = alloca [8 x i16], align 4
+    %slot = getelementptr [8 x i16], ptr %local, i32 0, i32 3
+    br label %walk
+  walk:
+    %cursor = phi ptr [ %in, %entry ], [ %next, %walk ]
+    %step = getelementptr i8, ptr %cursor, i32 3
+    %next = select i1 %cond, ptr %step, ptr %other
+    br i1 %cond, label %walk, label %exit
+  exit:
+    ret void
+  }
+  define void @chase() { ret void }
+...
+---
+name: histogram
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r1, $r3, $s7
+    renamable $r2 = LD renamable $r1, 0 :: (load (s16) from %ir.slot)
+    renamable $r2 = XORI renamable $r2, 5
+    ST renamable $r2, renamable $r1, 0 :: (store (s16) into %ir.slot)
+    renamable $r2 = LDB renamable $r3 :: (load (s8) from %ir.cursor)
+    $r0 = MOV renamable $r2
+    RETS implicit $s7, implicit $r2, implicit $r0
+...
+---
+name: chase
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r2, $s3, $s7
+    renamable $r2 = LD renamable $r2, 0 :: (load (s16))
+    renamable $r2 = LD renamable $r2, 2 :: (load (s16))
+    renamable $r1 = LDB renamable $r2 :: (load (s8))
+    $r2 = MFS $s3
+    renamable $r2 = ADDI renamable $r2, -3
+    $s3 = MTS $r2
+    RETS implicit $s7, implicit $r2, implicit $r1, implicit $s3
+...

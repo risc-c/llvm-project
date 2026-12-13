@@ -10,6 +10,21 @@
 # RUN: sed 's/ADD $r3, $r4/ADD $r3, $r6/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=FALLBACK
 # RUN: sed 's/^    $r0 = MOV $r5/    $r0 = MOV $r5\n    $r5 = MOV $r4/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
 
+# RUN: sed 's/^    $r0 = MOV $r5/    $r0 = LDI 24/' %s > %t.mir
+# RUN: llc -O2 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs %t.mir -o - | FileCheck %s --check-prefix=FIXED
+# RUN: sed 's/) {/) optsize {/' %t.mir | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/loop.hint/llvm.loop.unroll.disable/' %t.mir | llc -x mir -O2 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed -E 's/^    \$r0 = MOV \$r5/    $r0 = LDI 16/; s/\b(LDI|LDB|ADDI|ADD|MUL)\b/\132/g' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=FIXED
+# RUN: sed 's/^    $r0 = MOV $r5/    $r0 = LDI 17/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/^    $r0 = MOV $r5/    $r0 = LDI 6/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+
+# FIXED: $r0 = LDI
+# FIXED-NOT: ANDI
+# FIXED: bb.1.loop:
+# FIXED: $r5 = MUL
+# FIXED: $r0 = ADDI{{(32)?}} {{.*}}$r0, -2
+# FIXED: $r5 = MUL
+# FIXED: BNEZ %bb.1
 # CHECK: ANDI{{(32)?}} {{.*}}$r0, 1
 # CHECK-NEXT: BEQZ %bb.[[EVEN:[0-9]+]]
 # CHECK: CMPI{{(32)?}} {{.*}}$r5, -1

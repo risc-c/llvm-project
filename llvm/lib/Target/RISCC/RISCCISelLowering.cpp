@@ -141,6 +141,8 @@ RISCCTargetLowering::RISCCTargetLowering(const TargetMachine &TM,
   // Keep 32-bit div/rem pairs together for the __{u}divmodsi4 helpers.
   setOperationAction(ISD::SDIVREM, MVT::i32, Custom);
   setOperationAction(ISD::UDIVREM, MVT::i32, Custom);
+  setTargetDAGCombine(ISD::ROTL);
+  setTargetDAGCombine(ISD::ROTR);
   setTargetDAGCombine(ISD::STORE);
   setTargetDAGCombine(ISD::ADD);
   setTargetDAGCombine(ISD::SREM);
@@ -512,6 +514,27 @@ SDValue RISCCTargetLowering::PerformDAGCombine(SDNode *N,
   SDLoc DL(N);
   const MVT VT = STI.getXLenVT();
   const unsigned Bits = VT.getSizeInBits();
+
+  if ((N->getOpcode() == ISD::ROTL || N->getOpcode() == ISD::ROTR) &&
+      !STI.isNano() && N->getValueType(0) == VT) {
+    SDValue Inner = N->getOperand(0), Count = N->getOperand(1);
+    if ((Inner.getOpcode() != ISD::ROTL && Inner.getOpcode() != ISD::ROTR) ||
+        !Inner.hasOneUse() || isa<ConstantSDNode>(Count) ||
+        isa<ConstantSDNode>(Inner.getOperand(1)))
+      return {};
+
+    // Both VSH and the rotate helpers use counts modulo XLEN, so wrapping
+    // word arithmetic preserves the count. Prefer a left rotate for opposite
+    // directions to avoid negating the count for the left-only helper.
+    SDValue First = DAG.getZExtOrTrunc(Inner.getOperand(1), DL, VT);
+    Count = DAG.getZExtOrTrunc(Count, DL, VT);
+    bool Same = Inner.getOpcode() == N->getOpcode();
+    if (!Same && N->getOpcode() == ISD::ROTL)
+      std::swap(First, Count);
+    SDValue Total = DAG.getNode(Same ? ISD::ADD : ISD::SUB, DL, VT, First, Count);
+    unsigned Op = Same ? N->getOpcode() : unsigned(ISD::ROTL);
+    return DAG.getNode(Op, DL, VT, Inner.getOperand(0), Total);
+  }
 
   if (N->getOpcode() == ISD::SREM && STI.isRC32() && N->getValueType(0) == VT) {
     auto *C = dyn_cast<ConstantSDNode>(N->getOperand(1));

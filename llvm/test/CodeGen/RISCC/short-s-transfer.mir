@@ -1,0 +1,97 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+adds -run-pass=riscc-postra-optimize -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed -E 's/\b(ADDS|SUB|XOR)\b/\132/g' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32,+adds -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s
+
+# CHECK-LABEL: name: scheduled_sum
+# CHECK: $r3 = MOV{{(32)?}} {{.*}}$r1
+# CHECK-NEXT: {{.*}}$r1 = XOR
+# CHECK-NEXT: {{.*}}$r2 = SUB
+# CHECK-NEXT: {{.*}}$r3 = ADDS{{(32)?}} {{.*}}$r3, {{.*}}$s2
+# CHECK-LABEL: name: right_operand
+# CHECK: $r0 = MOV{{(32)?}} {{.*}}$r2
+# CHECK-NEXT: {{.*}}$r2 = SUB
+# CHECK-NEXT: {{.*}}$r0 = XOR{{(32)?}} {{.*}}$r2, {{.*}}$r0
+# CHECK-LABEL: name: destination_busy
+# CHECK: MTS
+# CHECK: MFS
+# CHECK-LABEL: name: reload_live
+# CHECK: MTS
+# CHECK: MFS
+# CHECK-LABEL: name: saved_live_out
+# CHECK: MTS
+# CHECK: MFS
+# CHECK: bb.1:
+# CHECK: ADDS
+
+--- |
+  define void @scheduled_sum() { ret void }
+  define void @right_operand() { ret void }
+  define void @destination_busy() { ret void }
+  define void @reload_live() { ret void }
+  define void @saved_live_out() { ret void }
+...
+---
+name: scheduled_sum
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $s2, $s7
+    $s4 = MTS $r1
+    $r1 = XOR $r1, $r2
+    $r0 = MFS $s4
+    $r2 = SUB $r2, $r1
+    $r3 = ADDS renamable $r0, $s2
+    RETS implicit $s7, implicit $r3, implicit $r2
+...
+---
+name: right_operand
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $s7
+    $s2 = MTS $r2
+    $r2 = SUB $r1, $r2
+    $r3 = MFS $s2
+    $r0 = XOR $r2, renamable $r3
+    RETS implicit $s7, implicit $r0
+...
+---
+name: destination_busy
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $s7
+    $s2 = MTS $r1
+    $r1 = SUB $r2, $r1
+    $r0 = MFS $s2
+    $r2 = XOR $r1, renamable $r0
+    RETS implicit $s7, implicit $r2
+...
+---
+name: reload_live
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $s7
+    $s2 = MTS $r1
+    $r1 = SUB $r2, $r1
+    $r0 = MFS $s2
+    $r3 = XOR $r1, renamable $r0
+    RETS implicit $s7, implicit $r3, implicit $r0
+...
+---
+name: saved_live_out
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $r1, $r2, $s7
+    $s2 = MTS $r1
+    $r1 = SUB $r2, $r1
+    $r0 = MFS $s2
+    $r3 = XOR $r1, renamable $r0
+  bb.1:
+    liveins: $r3, $s7
+    $r1 = ADDS $r3, $s2
+    RETS implicit $s7, implicit $r1
+...
