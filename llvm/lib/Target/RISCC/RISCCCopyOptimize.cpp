@@ -128,6 +128,67 @@ public:
     return true;
   }
 
+  // Late physical rewrites can leave even ordinary GPR results unmarked
+  // for renaming. Prove the temporary's entire lifetime locally instead:
+  // no observer between its def and the MOV, then a full overwrite before
+  // any read or boundary. Neither a kill flag nor block live-outs alone
+  // establish this for fixed operands.
+  bool foldResultCopy(MachineInstr &Copy) const {
+    if (!startsRegion(Copy))
+      return false;
+    Register Dst = Copy.getOperand(0).getReg();
+    Register Tmp = Copy.getOperand(1).getReg();
+    if (Dst == Tmp || Tmp == RISCC::R7)
+      return false;
+
+    MachineBasicBlock &MBB = *Copy.getParent();
+    auto Def = Copy.getIterator();
+    unsigned Budget = MaxRegionInstructions;
+    do {
+      if (Def == MBB.instr_begin() || !Budget)
+        return false;
+      --Budget;
+      --Def;
+      if (!isEligible(*Def))
+        return false;
+      if (Def->definesRegister(Tmp, &TRI))
+        break;
+      if (Def->readsRegister(Tmp, &TRI) || Def->readsRegister(Dst, &TRI) ||
+          Def->modifiesRegister(Dst, &TRI))
+        return false;
+    } while (true);
+
+    // Only fold computed GPR results. Removing constant copies in setup
+    // code has little dynamic benefit and can regress loop layout. Do not
+    // disturb scheduled memory operations or expose a new load-use gap.
+    auto Prev = std::prev(Copy.getIterator());
+    auto Next = std::next(Copy.getIterator());
+    if (Prev->mayLoad() && Next != MBB.instr_end() &&
+        (Prev->getNumDefs() != 1 ||
+         Next->readsRegister(Prev->getOperand(0).getReg(), &TRI)))
+      return false;
+    if (isCopy(*Def) || Def->mayLoadOrStore() || Def->getNumDefs() != 1 ||
+        Def->getOperand(0).isTied() ||
+        !llvm::any_of(Def->uses(),
+                      [](const MachineOperand &MO) { return MO.isReg(); }) ||
+        Def->getRegClassConstraint(0, &TII, &TRI) != STI.getGPRClass())
+      return false;
+
+    for (auto I = std::next(Copy.getIterator()); I != MBB.instr_end() && Budget;
+         ++I, --Budget) {
+      if (!isEligible(*I) || I->readsRegister(Tmp, &TRI))
+        return false;
+      if (!I->definesRegister(Tmp, &TRI))
+        continue;
+      MachineOperand &Result = Def->getOperand(0);
+      Result.setReg(Dst);
+      Result.setIsRenamable(Copy.getOperand(0).isRenamable());
+      Copy.eraseFromParent();
+      return true;
+    }
+    return false;
+  }
+
   bool plan(ArrayRef<MachineInstr *> Region, unsigned LiveOut, bool ForSize,
             SmallVectorImpl<PlannedInstruction> &Plan) const {
     struct ValueInstruction {
@@ -327,6 +388,26 @@ public:
 };
 
 } // namespace
+
+bool llvm::foldRISCCResultCopies(MachineFunction &MF) {
+  if (MF.getFunction().hasOptSize() ||
+      !MF.getProperties().hasProperty(
+          MachineFunctionProperties::Property::TracksLiveness))
+    return false;
+
+  LocalCopyPlanner Planner(MF);
+  bool Changed = false;
+  for (MachineBasicBlock &MBB : MF) {
+    bool BlockChanged = false;
+    for (auto I = MBB.begin(); I != MBB.end();)
+      BlockChanged |= Planner.foldResultCopy(*I++);
+    if (BlockChanged) {
+      recomputeLivenessFlags(MBB);
+      Changed = true;
+    }
+  }
+  return Changed;
+}
 
 bool llvm::coalesceRISCCLocalCopies(MachineFunction &MF) {
   if (!MF.getProperties().hasProperty(

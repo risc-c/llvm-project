@@ -1,0 +1,123 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-return-optimize -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed -E 's/(MUL|ADD|ADDI|SUB|XOR|MOV)32/\1/g' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s
+
+--- |
+  define void @fixed_result() { ret void }
+  define void @scheduled_result() { ret void }
+  define void @old_destination() { ret void }
+  define void @another_use() { ret void }
+  define void @live_out() { ret void }
+  define void @tied_result() { ret void }
+  define void @for_size() optsize { ret void }
+...
+---
+# Late scheduling can leave both the producer def and MOV operands fixed.
+# CHECK-LABEL: name: fixed_result
+# CHECK:      $r3 = nsw MUL{{(32)?}} killed renamable $r3, {{.*}}$r1
+# CHECK-NEXT: renamable $r2 = MOV{{(32)?}} {{.*}}$r0
+name: fixed_result
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r0, $r1, $r3, $s7
+    $r2 = nsw MUL32 killed renamable $r3, renamable $r1
+    $r3 = MOV32 killed $r2
+    renamable $r2 = MOV32 renamable $r0
+    RETS implicit $s7, implicit $r2, implicit $r3
+...
+---
+# No kill flag required. Independent work stays in order on either side.
+# CHECK-LABEL: name: scheduled_result
+# CHECK:      renamable $r5 = SUB{{(32)?}}
+# CHECK-NEXT: $r0 = XOR{{(32)?}}
+# CHECK-NEXT: $r1 = ADD{{(32)?}}
+# CHECK-NEXT: $r4 = XOR{{(32)?}}
+name: scheduled_result
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $r3, $s7
+    renamable $r4 = SUB32 $r1, $r2
+    $r0 = XOR32 $r2, $r3
+    renamable $r5 = MOV32 renamable $r4
+    $r1 = ADD32 $r5, $r0
+    $r4 = XOR32 $r1, $r3
+    RETS implicit $s7, implicit $r4
+...
+---
+# CHECK-LABEL: name: old_destination
+# CHECK: $r3 = MOV{{(32)?}} killed $r2
+name: old_destination
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r0, $r1, $r3, $s7
+    $r2 = ADD32 $r3, $r1
+    $r0 = SUB32 $r0, $r3
+    $r3 = MOV32 killed $r2
+    $r2 = XOR32 $r0, $r1
+    RETS implicit $s7, implicit $r2, implicit $r3
+...
+---
+# A read-modify-write is not a full overwrite.
+# CHECK-LABEL: name: another_use
+# CHECK: $r3 = MOV{{(32)?}} $r2
+name: another_use
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r1, $r3, $s7
+    $r2 = ADD32 $r3, $r1
+    $r3 = MOV32 $r2
+    $r2 = ADDI32 $r2, 1
+    RETS implicit $s7, implicit $r2, implicit $r3
+...
+---
+# CHECK-LABEL: name: live_out
+# CHECK: $r3 = MOV{{(32)?}} $r2
+name: live_out
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $r1, $r3, $s7
+    $r2 = ADD32 $r3, $r1
+    $r3 = MOV32 $r2
+  bb.1:
+    liveins: $r2, $r3, $s7
+    RETS implicit $s7, implicit $r2, implicit $r3
+...
+---
+# CHECK-LABEL: name: tied_result
+# CHECK: $r3 = MOV{{(32)?}} killed $r2
+name: tied_result
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $s7
+    $r2 = ADDI32 $r2, 1
+    $r3 = MOV32 killed $r2
+    $r2 = XOR32 $r3, $r1
+    RETS implicit $s7, implicit $r2
+...
+---
+# CHECK-LABEL: name: for_size
+# CHECK: $r3 = MOV{{(32)?}} {{.*}}$r2
+name: for_size
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r1, $r3, $s7
+    $r2 = ADD32 $r3, $r1
+    $r3 = MOV32 killed $r2
+    $r2 = XOR32 $r3, $r1
+    RETS implicit $s7, implicit $r2
+...

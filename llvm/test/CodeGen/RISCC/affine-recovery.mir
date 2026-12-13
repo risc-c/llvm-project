@@ -1,0 +1,68 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -O3 -mtriple=riscc -mcpu=full -mattr=+adds -run-pass=riscc-machine-optimize -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed -E 's/\b(ADDI|ADD|ST|LDI)\b/\132/g; s/:gpr/:gpr32/g; s/ADD32 %1, %4/ADD32 %4, %1/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -mattr=+rc32,+adds -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s
+# RUN: llc -O2 -mtriple=riscc -mcpu=full -mattr=+adds -run-pass=riscc-machine-optimize -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=KEEP
+# RUN: llc -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-machine-optimize -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/%5, -1/%5, -2/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -mattr=+adds -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/COPY %6/COPY %5/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -mattr=+adds -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/ADD %1, %4/ADD %3, %4/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -mattr=+adds -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/ADD %1, %4/ADD %5, %4/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -mattr=+adds -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/= ADD %1, %4/= nuw ADD %1, %4/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -mattr=+adds -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+
+# RUN: sed 's/PHI %0, %bb.1/PHI %10, %bb.1/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -mattr=+adds -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/0x78000000/0x60000000/; s/0x08000000/0x20000000/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -mattr=+adds -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+
+# RUN: sed '/^    ST %5/a\    ST %3, %4, 2' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -mattr=+adds -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed '/^    %7:gpr/a\    $r0 = COPY %7' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -mattr=+adds -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+
+# Strided stores. Reverse the order of the recurrence inputs, schedule the
+# pointer update after the branch copy and commute the ADD on RC32.
+# CHECK-LABEL: name: strided_fill
+# CHECK: [[SPAN:%[0-9]+]]:{{gpr(32)?}} = MUL{{(32)?}} %0, %1
+# CHECK: [[STEP:%[0-9]+]]:{{gpr(32)?}} = LDI{{(32)?}} 6
+# CHECK: [[BIAS:%[0-9]+]]:{{gpr(32)?}} = SUB{{(32)?}} [[STEP]], [[SPAN]]
+# CHECK: bb.2:
+# CHECK: [[END:%[0-9]+]]:{{gpr(32)?}} = ADD{{(32)?}} %
+# CHECK: bb.3:
+# CHECK: = ADD{{(32)?}} [[END]], [[BIAS]]
+# KEEP-LABEL: name: strided_fill
+# KEEP-NOT: MUL
+# KEEP: bb.3:
+# KEEP: = ADDI {{%[0-9]+}}, 6
+---
+name: strided_fill
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $r3, $s7
+    %0:gpr = COPY $r1
+    %1:gpr = COPY $r2
+    %2:gpr = COPY $r3
+    %9:gpr = LDI 24
+  bb.1:
+    liveins: $s7
+    %3:gpr = PHI %2, %bb.0, %8, %bb.3
+    %10:gpr = PHI %9, %bb.0, %11, %bb.3
+  bb.2:
+    successors: %bb.2(0x70000000), %bb.3(0x10000000)
+    liveins: $s7
+    %4:gpr = PHI %7, %bb.2, %3, %bb.1
+    %5:gpr = PHI %0, %bb.1, %6, %bb.2
+    %6:gpr = ADDI %5, -1
+    ST %5, %4, 0
+    $r0 = COPY %6
+    %7:gpr = ADD %1, %4
+    BNEZ %bb.2, implicit $r0
+    JMP8 %bb.3
+  bb.3:
+    successors: %bb.1(0x78000000), %bb.4(0x08000000)
+    liveins: $s7
+    %8:gpr = ADDI %3, 6
+    %11:gpr = ADDI %10, -1
+    $r0 = COPY %11
+    BNEZ %bb.1, implicit $r0
+    JMP8 %bb.4
+  bb.4:
+    liveins: $s7
+    RETS implicit $s7
+...

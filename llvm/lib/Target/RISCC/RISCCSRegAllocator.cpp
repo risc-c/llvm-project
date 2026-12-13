@@ -24,6 +24,7 @@
 #include "RISCCSubtarget.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
 #include "llvm/CodeGen/MachineBlockFrequencyInfo.h"
@@ -924,6 +925,141 @@ static bool promoteLoopSpills(MachineFunction &MF,
   return Changed;
 }
 
+// Stack coloring can share a slot between unrelated live ranges. Follow
+// each path until the next complete overwrite, including loop backedges.
+static bool spillDeadAfter(MachineInstr &Load, int FI, unsigned StoreOp) {
+  SmallVector<MachineBasicBlock *, 8> Work;
+  SmallPtrSet<MachineBasicBlock *, 8> Seen;
+  unsigned Budget = 256;
+  auto Scan = [&](MachineBasicBlock &BB, MachineBasicBlock::instr_iterator I) {
+    for (; I != BB.instr_end(); ++I) {
+      if (!Budget--)
+        return false;
+      if (referencesFrameIndex(*I, FI))
+        return I->getOpcode() == StoreOp && isSimpleSpillAccess(*I, FI);
+    }
+    for (auto *Succ : BB.successors())
+      if (Seen.insert(Succ).second)
+        Work.push_back(Succ);
+    return true;
+  };
+  if (!Scan(*Load.getParent(), std::next(Load.getIterator())))
+    return false;
+  while (!Work.empty()) {
+    auto *BB = Work.pop_back_val();
+    if (!Scan(*BB, BB->instr_begin()))
+      return false;
+  }
+  return true;
+}
+
+// A short spill can be cheaper to eliminate than to cache. Move a pure
+// consumer to the store when its other inputs and output are independent
+// of the intervening instructions. Leave all other memory accesses in place.
+static bool consumeLoopSpills(MachineFunction &MF, const MachineLoopInfo &MLI) {
+  if (MF.getFunction().hasOptSize() || !MF.getRegInfo().tracksLiveness())
+    return false;
+  const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const auto &TII = *STI.getInstrInfo();
+  const auto &TRI = *STI.getRegisterInfo();
+  const auto &MFI = MF.getFrameInfo();
+  unsigned StoreOp = TII.getNativeOpcode(RISCC::ST);
+  unsigned LoadOp = TII.getNativeOpcode(RISCC::LD);
+  auto Plain = [](const MachineInstr &MI) {
+    return !MI.isBundled() && !MI.isMetaInstruction() && !MI.isTerminator() &&
+           !MI.isCall() && !MI.isInlineAsm() && !MI.hasUnmodeledSideEffects() &&
+           !MI.getNumImplicitOperands() && !MI.peekDebugInstrNum() &&
+           !MI.getPreInstrSymbol() && !MI.getPostInstrSymbol() &&
+           !MI.hasOrderedMemoryRef() && !MI.getFlag(MachineInstr::FrameSetup) &&
+           !MI.getFlag(MachineInstr::FrameDestroy);
+  };
+  bool Changed = false;
+  for (auto &BB : MF) {
+    if (!MLI.getLoopFor(&BB))
+      continue;
+    bool Local = false;
+    for (auto I = BB.begin(); I != BB.end();) {
+      MachineInstr &Store = *I++;
+      if (Store.getOpcode() != StoreOp || !Store.getOperand(1).isFI() ||
+          !Plain(Store) || Store.getOperand(0).isUndef())
+        continue;
+      int FI = Store.getOperand(1).getIndex();
+      if (FI < 0 || !MFI.isSpillSlotObjectIndex(FI) ||
+          MFI.getObjectSize(FI) != STI.getSlotSize() ||
+          !isSimpleSpillAccess(Store, FI))
+        continue;
+      Register R = Store.getOperand(0).getReg();
+      auto J = I;
+      bool Clobbered = false;
+      unsigned Left = 16;
+      while (J != BB.end() && Left && Plain(*J) &&
+             !referencesFrameIndex(*J, FI)) {
+        Clobbered |= J->modifiesRegister(R, &TRI);
+        --Left;
+        ++J;
+      }
+      if (!Left || J == BB.end() || J->getOpcode() != LoadOp || !Plain(*J) ||
+          !isSimpleSpillAccess(*J, FI) || J->getOperand(0).getReg() != R)
+        continue;
+      MachineInstr &Load = *J++;
+      while (J != BB.end() && Left && Plain(*J) && !J->readsRegister(R, &TRI) &&
+             !J->modifiesRegister(R, &TRI)) {
+        --Left;
+        ++J;
+      }
+      if (!Left || J == BB.end() || !Plain(*J) || J->isPseudo() ||
+          J->mayLoadOrStore() || !J->killsRegister(R, &TRI) ||
+          J->getNumExplicitDefs() != 1)
+        continue;
+      // If the original value reaches the reload, keep the consumer in
+      // place. It may update R or depend on intervening definitions.
+      if (!Clobbered) {
+        if (!spillDeadAfter(Load, FI, StoreOp))
+          continue;
+        Load.eraseFromParent();
+        I = BB.erase(Store.getIterator());
+        Local = true;
+        continue;
+      }
+      if (J->modifiesRegister(R, &TRI))
+        continue;
+      bool Safe = true;
+      for (const auto &MO : J->operands()) {
+        if (MO.isImm())
+          continue;
+        if (!MO.isReg() || !STI.getGPRClass()->contains(MO.getReg()) ||
+            MO.getReg() == RISCC::R7 || MO.isUndef() || MO.getSubReg() ||
+            MO.isEarlyClobber() || MO.isInternalRead()) {
+          Safe = false;
+          break;
+        }
+        Register Reg = MO.getReg();
+        if (Reg != R &&
+            llvm::any_of(make_range(I, J), [&](const MachineInstr &MI) {
+              return MI.modifiesRegister(Reg, &TRI) ||
+                     (MO.isDef() && MI.readsRegister(Reg, &TRI));
+            })) {
+          Safe = false;
+          break;
+        }
+      }
+      if (!Safe || !spillDeadAfter(Load, FI, StoreOp))
+        continue;
+      BB.splice(Store.getIterator(), &BB, J);
+      I = BB.erase(Store.getIterator());
+      if (&*I == &Load)
+        ++I;
+      Load.eraseFromParent();
+      Local = true;
+    }
+    if (Local) {
+      recomputeLivenessFlags(BB);
+      Changed = true;
+    }
+  }
+  return Changed;
+}
+
 static bool allocateSRegisters(MachineFunction &MF,
                                const MachineBlockFrequencyInfo &MBFI,
                                const MachineLoopInfo &MLI) {
@@ -934,7 +1070,8 @@ static bool allocateSRegisters(MachineFunction &MF,
   if (STI.isNano())
     return false;
 
-  bool Changed = EnableLoopSpillPromotion && promoteLoopSpills(MF, MBFI, MLI);
+  bool Changed = consumeLoopSpills(MF, MLI);
+  Changed |= EnableLoopSpillPromotion && promoteLoopSpills(MF, MBFI, MLI);
   Changed |= EnableLoopSpillHoist && hoistLoopSpill(MF, MBFI, MLI);
   Changed |=
       EnableLoopInvariantSpills && cacheLoopInvariantSpills(MF, MBFI, MLI);

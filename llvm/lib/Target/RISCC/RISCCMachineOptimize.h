@@ -16,6 +16,7 @@ class PassRegistry;
 class MachineInstr;
 template <typename T> class SmallVectorImpl;
 bool enableRISCCConstantBranches();
+bool foldRISCCResultCopies(MachineFunction &);
 bool coalesceRISCCLocalCopies(MachineFunction &);
 bool placeRISCCAddsOperands(MachineFunction &);
 bool foldRISCCAdds(MachineFunction &);

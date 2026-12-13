@@ -9,6 +9,7 @@
 #include "RISCCInstrInfo.h"
 #include "RISCCSubtarget.h"
 #include "RISCCTargetMachine.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/CodeGen/AntiDepBreaker.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
@@ -18,6 +19,7 @@
 #include "llvm/CodeGen/PseudoSourceValue.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/Support/MathExtras.h"
 
 using namespace llvm;
 
@@ -310,6 +312,101 @@ static bool independentStore(const MachineInstr &Load,
          llvm::all_of(Roots, [](const Value *V) { return isa<Argument>(V); });
 }
 
+// Work backwards so each folded address becomes the in-place update for
+// the preceding load. Leave both loads and both adds in their scheduled
+// slots: only the copy disappears, and the final pointer value is unchanged.
+static bool chainLoadAddresses(MachineBasicBlock &BB,
+                               function_ref<bool(const MachineInstr &)> Plain) {
+  const auto &STI = BB.getParent()->getSubtarget<RISCCSubtarget>();
+  const auto &TRI = *STI.getRegisterInfo();
+  unsigned Mov = STI.isRC32() ? RISCC::MOV32 : RISCC::MOV;
+  unsigned Add = STI.isRC32() ? RISCC::ADDI32 : RISCC::ADDI;
+  auto Width = [](const MachineInstr &MI) -> int64_t {
+    switch (MI.getOpcode()) {
+    case RISCC::LDB:
+    case RISCC::LDBS:
+    case RISCC::LDB32:
+    case RISCC::LDBS32:
+      return 1;
+    case RISCC::LDH:
+    case RISCC::LDHS:
+      return 2;
+    default:
+      return 0;
+    }
+  };
+  auto IsUpdate = [&](const MachineInstr &MI, Register R) {
+    return MI.getOpcode() == Add && !MI.getFlags() &&
+           MI.getOperand(0).getReg() == R && MI.getOperand(1).getReg() == R &&
+           MI.getOperand(2).isImm() && isInt<8>(MI.getOperand(2).getImm());
+  };
+  bool Changed = false;
+  for (auto I = BB.end(); I != BB.begin();) {
+    --I;
+    if (I->getOpcode() != Mov || !Plain(*I) || I->getFlags())
+      continue;
+    Register Tmp = I->getOperand(0).getReg(), Base = I->getOperand(1).getReg();
+    if (Tmp == Base || Tmp == RISCC::R7 || Base == RISCC::R7 ||
+        !STI.getGPRClass()->contains(Tmp) || !STI.getGPRClass()->contains(Base))
+      continue;
+
+    // Until the first add, reads of the original base are still valid.
+    // The load must overwrite the temporary so no address escapes.
+    auto J = std::next(I);
+    unsigned Remaining = 16;
+    auto Next = [&](Register R, bool AllowBaseReads = false) -> MachineInstr * {
+      while (J != BB.end() && Remaining && Plain(*J)) {
+        --Remaining;
+        MachineInstr &MI = *J++;
+        if (MI.readsRegister(R, &TRI) || MI.modifiesRegister(R, &TRI))
+          return &MI;
+        if (MI.modifiesRegister(Base, &TRI) ||
+            (!AllowBaseReads && MI.readsRegister(Base, &TRI)))
+          break;
+      }
+      return nullptr;
+    };
+    auto *First = Next(Tmp, true);
+    if (!First || !IsUpdate(*First, Tmp))
+      continue;
+    auto *Load = Next(Tmp);
+    if (!Load || !Width(*Load) || Load->getOperand(0).getReg() != Tmp ||
+        Load->getOperand(1).getReg() != Tmp)
+      continue;
+    auto *Last = Next(Base);
+    if (!Last || !IsUpdate(*Last, Base))
+      continue;
+    int64_t Delta =
+        Last->getOperand(2).getImm() - First->getOperand(2).getImm();
+    if (Delta != Width(*Load) && Delta != -Width(*Load))
+      continue;
+    auto *FinalLoad = Next(Base);
+    if (!FinalLoad || Width(*FinalLoad) != Width(*Load) ||
+        FinalLoad->getOperand(1).getReg() != Base)
+      continue;
+
+    // A copy may be the only cycle separating a load from its consumer.
+    auto Prev = I;
+    while (Prev != BB.begin() && std::prev(Prev)->isMetaInstruction())
+      --Prev;
+    if (Prev != BB.begin()) {
+      auto &P = *std::prev(Prev);
+      if (P.isBundled() ||
+          (P.mayLoad() &&
+           (P.getNumExplicitDefs() != 1 ||
+            std::next(I)->readsRegister(P.getOperand(0).getReg(), &TRI))))
+        continue;
+    }
+    First->getOperand(0).setReg(Base);
+    First->getOperand(1).setReg(Base);
+    Load->getOperand(1).setReg(Base);
+    Last->getOperand(2).setImm(Delta);
+    I = BB.erase(I);
+    Changed = true;
+  }
+  return Changed;
+}
+
 // Look for two exposed load latencies after normal scheduling. Moving a
 // later load or S-register read into the first gap may require renaming
 // the earlier, short-lived value that shares its destination. Keep the
@@ -323,12 +420,12 @@ static void fillLoadGaps(MachineBasicBlock &BB, BatchAAResults *AA) {
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
   const auto &TRI = *STI.getRegisterInfo();
   const auto &TII = *STI.getInstrInfo();
-  auto Plain = [&](const MachineInstr &I) {
-    if (I.isPseudo() || I.isBundled() || TII.isSchedulingBoundary(I, &BB, MF) ||
-        I.isCall() || I.isInlineAsm() || I.hasUnmodeledSideEffects() ||
-        I.getNumImplicitOperands() || I.peekDebugInstrNum() ||
-        I.getPreInstrSymbol() || I.getPostInstrSymbol() ||
-        I.getFlag(MachineInstr::FrameSetup) ||
+  auto Plain = [&](const MachineInstr &I, bool AllowMove = false) {
+    if ((I.isPseudo() && !(AllowMove && I.isMoveReg())) || I.isBundled() ||
+        TII.isSchedulingBoundary(I, &BB, MF) || I.isCall() || I.isInlineAsm() ||
+        I.hasUnmodeledSideEffects() || I.getNumImplicitOperands() ||
+        I.peekDebugInstrNum() || I.getPreInstrSymbol() ||
+        I.getPostInstrSymbol() || I.getFlag(MachineInstr::FrameSetup) ||
         I.getFlag(MachineInstr::FrameDestroy))
       return false;
     if (I.mayLoadOrStore() &&
@@ -429,6 +526,9 @@ static void fillLoadGaps(MachineBasicBlock &BB, BatchAAResults *AA) {
       break;
     }
   }
+  Changed |= chainLoadAddresses(BB, [&](const MachineInstr &MI) {
+    return Plain(MI, /*AllowMove=*/true);
+  });
   if (Changed)
     recomputeLivenessFlags(BB);
 }

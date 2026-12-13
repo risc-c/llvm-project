@@ -9,6 +9,7 @@
 // computations afterwards.
 //===----------------------------------------------------------------------===//
 #include "RISCCMachineOptimize.h"
+#include "RISCCAffineRecovery.h"
 #include "RISCCInstrInfo.h"
 #include "RISCCMachineFunctionInfo.h"
 #include "RISCCMatInt.h"
@@ -1550,14 +1551,51 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
     State Values(TRI.getNumRegs());
     for (PhysicalValue &V : Values)
       V = Fresh();
-    // Meet facts from known forward edges. Reset at loop headers: a backedge
-    // must never be treated as another iteration with the same definitions.
+    // Opaque definitions cannot carry across iterations. A constant can,
+    // provided every backedge independently establishes the same value.
     if (!MBB->pred_empty() && !MBB->isEHPad() && !MBB->hasAddressTaken() &&
         (MBB->pred_size() == 1 || EnableJoinValues)) {
       bool Known = llvm::all_of(MBB->predecessors(), [&](auto *Pred) {
         return ExitValues.contains(Pred);
       });
-      if (Known) {
+      if (!Known && MBB != &MF.front() && !STI.isNano()) {
+        for (MCPhysReg R : *STI.getGPRClass()) {
+          if (R == RISCC::R7 || !MBB->isLiveIn(R))
+            continue;
+          std::optional<uint32_t> Common;
+          auto Matches = [&](MachineBasicBlock *Pred) {
+            auto It = ExitValues.find(Pred);
+            uint32_t Value;
+            if (It != ExitValues.end()) {
+              PhysicalValue V = It->second[R];
+              if (V.Base)
+                return false;
+              Value = V.Offset;
+            } else {
+              auto Def = Pred->instr_rbegin();
+              unsigned Budget = 32;
+              while (Def != Pred->instr_rend() &&
+                     !Def->modifiesRegister(R, &TRI)) {
+                if (!Budget-- || Def->isCall() || Def->isInlineAsm() ||
+                    Def->isBundled() || Def->hasUnmodeledSideEffects())
+                  return false;
+                ++Def;
+              }
+              if (Def == Pred->instr_rend() || Def->getOpcode() != LoadOp ||
+                  Def->isBundled() || Def->getNumOperands() != 2 ||
+                  Def->getOperand(0).getReg() != R ||
+                  !Def->getOperand(1).isImm())
+                return false;
+              Value = uint32_t(Def->getOperand(1).getImm()) & Mask;
+            }
+            if (!Common)
+              Common = Value;
+            return Value == *Common;
+          };
+          if (llvm::all_of(MBB->predecessors(), Matches))
+            Values[R] = {0, *Common};
+        }
+      } else if (Known) {
         SmallVector<State, 4> Incoming;
         for (MachineBasicBlock *Pred : MBB->predecessors())
           Incoming.push_back(EdgeValues(Pred, MBB));
@@ -3474,6 +3512,245 @@ static bool optimizeRISCCTransfers(MachineFunction &MF) {
   return Changed;
 }
 
+// A temporary cached in an S register may be cheaper to consume before
+// eviction. Work after scheduling: only then are the final use order and
+// the GPRs available for destructive updates known.
+static bool consumeBeforeSpill(MachineFunction &MF) {
+  const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const bool ForSize = MF.getFunction().hasOptSize();
+  if (STI.isNano() || !MF.getRegInfo().tracksLiveness())
+    return false;
+  const auto &TII = *STI.getInstrInfo();
+  const auto &TRI = *STI.getRegisterInfo();
+  const unsigned Add = TII.getNativeOpcode(RISCC::ADD);
+  const unsigned Adds = TII.getNativeOpcode(RISCC::ADDS);
+  std::optional<RISCCSRegLiveness> SLive;
+  auto PrivateRead = [&](MachineInstr &MI) {
+    if (!SLive)
+      SLive.emplace(MF, TRI);
+    auto A = SLive->Instructions.lookup(&MI);
+    return A.Uses && !(A.After & A.Uses);
+  };
+  auto Plain = [](const MachineInstr &MI) {
+    return !isPhysicalValueBarrier(MI) && !MI.isBundled() &&
+           !MI.isMetaInstruction() && !MI.peekDebugInstrNum() &&
+           !MI.getPreInstrSymbol() && !MI.getPostInstrSymbol() &&
+           !MI.getNumImplicitOperands() && !MI.hasOrderedMemoryRef() &&
+           llvm::none_of(MI.operands(), [](const MachineOperand &MO) {
+             return MO.isRegMask() ||
+                    (MO.isReg() && (MO.isUndef() || MO.isInternalRead() ||
+                                    MO.isEarlyClobber() || MO.getSubReg()));
+           });
+  };
+  auto Touch = [&](const MachineInstr &MI, Register R) {
+    return MI.readsRegister(R, &TRI) || MI.modifiesRegister(R, &TRI);
+  };
+  auto Between = [](MachineInstr &A, MachineInstr &B) {
+    return make_range(std::next(A.getIterator()), B.getIterator());
+  };
+  constexpr unsigned Window = 16;
+  auto DeadAfter = [&](MachineInstr &MI, Register R) {
+    auto &BB = *MI.getParent();
+    unsigned Left = Window;
+    for (auto I = std::next(MI.getIterator()); I != BB.instr_end(); ++I) {
+      if (!Left-- || I->readsRegister(R, &TRI) || I->isBundled() ||
+          I->isDebugInstr() || I->isInlineAsm())
+        return false;
+      if (I->definesRegister(R, &TRI))
+        return true;
+    }
+    LivePhysRegs Live(TRI);
+    Live.addLiveOuts(BB);
+    return !Live.contains(R);
+  };
+  auto IsGPR = [&](Register R) {
+    return R != RISCC::R7 && STI.getGPRClass()->contains(R);
+  };
+  // Stay within a short scheduling window. Do not cross debug locations,
+  // calls, bundles, ordered memory or instructions with hidden operands.
+  auto NextTouch = [&](MachineInstr &From, Register R) -> MachineInstr * {
+    auto End = From.getParent()->instr_end();
+    unsigned Left = Window;
+    for (auto I = std::next(From.getIterator()); I != End && Left--; ++I) {
+      if (!Plain(*I))
+        break;
+      if (Touch(*I, R))
+        return &*I;
+    }
+    return nullptr;
+  };
+  auto Try = [&](MachineInstr &Save) {
+    Register S = Save.getOperand(0).getReg(), X = Save.getOperand(1).getReg();
+    auto *Read = NextTouch(Save, S);
+    if (!IsGPR(X) || !Read ||
+        (Read->getOpcode() != Adds && Read->getOpcode() != RISCC::MFS) ||
+        !PrivateRead(*Read))
+      return false;
+    if (Read->getOpcode() == Adds) {
+      // If X was reused to copy in the other addend, bypass that copy as
+      // well. No intervening instruction may observe the copied value.
+      MachineInstr *Copy = nullptr;
+      const bool InPlace = Read->getOperand(0).getReg() == X;
+      for (auto &MI : Between(Save, *Read)) {
+        if (Copy && (Touch(MI, X) ||
+                     (!InPlace &&
+                      MI.modifiesRegister(Copy->getOperand(1).getReg(), &TRI))))
+          return false;
+        if (!MI.modifiesRegister(X, &TRI))
+          continue;
+        if (MI.getOpcode() != TII.getNativeOpcode(RISCC::MOV) ||
+            !IsGPR(MI.getOperand(1).getReg()) ||
+            Read->getOperand(1).getReg() != X ||
+            (!InPlace && !DeadAfter(*Read, X)))
+          return false;
+        Copy = &MI;
+      }
+      if (Copy) {
+        Read->getOperand(1).setReg(Copy->getOperand(1).getReg());
+        // In place, compute at the copy so its source can be reused
+        // immediately.
+        if (InPlace)
+          Copy->getParent()->splice(Copy->getIterator(), Copy->getParent(),
+                                    Read->getIterator());
+        Copy->eraseFromParent();
+      }
+      Read->setDesc(TII.get(Add));
+      Read->getOperand(2).setReg(X);
+      Save.eraseFromParent();
+      return true;
+    }
+    Register T = Read->getOperand(0).getReg();
+    auto *Op = NextTouch(*Read, T);
+    if (!IsGPR(T) || !Op || Op->getNumOperands() != 3 ||
+        Op->getNumExplicitDefs() != 1 || Op->mayLoadOrStore() ||
+        Op->isPseudo() ||
+        llvm::any_of(Op->operands(), [](const MachineOperand &MO) {
+          return !MO.isReg() || MO.isTied();
+        }))
+      return false;
+    Register D = Op->getOperand(0).getReg();
+    unsigned Src = Op->getOperand(1).getReg() == T ? 1 : 2;
+    Register Other = Op->getOperand(3 - Src).getReg();
+    if (Op->getOperand(Src).getReg() != T || Other == T || !IsGPR(D) ||
+        (T != D && !DeadAfter(*Op, T)))
+      return false;
+    // For size, eliminate a single private spill without changing the
+    // result's home or having to rewrite a second S-register live range.
+    if (ForSize && (Op->getOpcode() == Adds || D != Other))
+      return false;
+    if (Op->getOpcode() == Adds) {
+      // Combine two saved inputs before either is evicted. If the result
+      // replaces the first S value, the second save can commit it directly.
+      auto *Commit = NextTouch(*Op, D);
+      if (!llvm::is_contained(RISCCSRegLiveness::Registers, Other) || !Commit ||
+          Commit->getOpcode() != RISCC::MTS ||
+          Commit->getOperand(0).getReg() != Other || !DeadAfter(*Commit, D))
+        return false;
+      auto I = Save.getIterator();
+      unsigned Left = Window;
+      while (I != Save.getParent()->instr_begin() && Left--) {
+        --I;
+        if (!Plain(*I) || Touch(*I, X))
+          return false;
+        if (!Touch(*I, Other))
+          continue;
+        if (I->getOpcode() != RISCC::MTS || !DeadAfter(Save, X) ||
+            llvm::any_of(Between(Save, *Commit), [&](const MachineInstr &MI) {
+              return &MI != Op && Touch(MI, Other);
+            }))
+          return false;
+        Register Y = I->getOperand(1).getReg();
+        if (!IsGPR(Y))
+          return false;
+        Op->setDesc(TII.get(Add));
+        Op->getOperand(0).setReg(X);
+        Op->getOperand(1).setReg(X);
+        Op->getOperand(2).setReg(Y);
+        auto &BB = *Save.getParent();
+        BB.splice(I, &BB, Op->getIterator());
+        Save.getOperand(0).setReg(Other);
+        I->eraseFromParent();
+        Read->eraseFromParent();
+        Commit->eraseFromParent();
+        return true;
+      }
+      return false;
+    }
+    // Evaluate a binary operation in its other input's register, provided
+    // that input is unchanged and unobserved throughout the spill interval.
+    if (!IsGPR(Other) || X == Other || (D != Other && D != T) ||
+        (D != Other && !Op->getOperand(0).isRenamable()) ||
+        (X != T && !Op->getOperand(Src).isRenamable()) ||
+        llvm::any_of(Between(Save, *Op),
+                     [&](const MachineInstr &MI) { return Touch(MI, Other); }))
+      return false;
+    for (unsigned K : {0u, 1u, 2u})
+      if (Op->getRegClassConstraint(K, &TII, &TRI) != STI.getGPRClass())
+        return false;
+    if (D == T) {
+      // Carry T's result in Other, using T for any intervening values of
+      // Other. Stop once the original assignment can resume. Validate the
+      // whole interval before changing anything, including tied operands.
+      SmallVector<MachineOperand *, 8> Rename;
+      bool Replaced = false, Restored = false;
+      unsigned Left = Window;
+      for (auto I = std::next(Op->getIterator());
+           I != Op->getParent()->instr_end() && Left--; ++I) {
+        if (!Plain(*I) || I->modifiesRegister(T, &TRI) ||
+            (!Replaced && I->readsRegister(Other, &TRI)))
+          return false;
+        Replaced |= I->definesRegister(Other, &TRI);
+        Restored = I->definesRegister(Other, &TRI) && DeadAfter(*I, T);
+        for (auto &MO : I->operands()) {
+          if (!MO.isReg() || (MO.getReg() != T && MO.getReg() != Other) ||
+              (Restored && MO.isDef()))
+            continue;
+          if (MO.isTied() || !MO.isRenamable() ||
+              I->getRegClassConstraint(I->getOperandNo(&MO), &TII, &TRI) !=
+                  STI.getGPRClass())
+            return false;
+          Rename.push_back(&MO);
+        }
+        if (Restored)
+          break;
+      }
+      if (!Restored)
+        return false;
+      for (auto *MO : Rename)
+        MO->setReg(MO->getReg() == T ? Other : T);
+    }
+    Op->getOperand(0).setReg(Other);
+    Op->getOperand(Src).setReg(X);
+    auto &BB = *Save.getParent();
+    BB.splice(Save.getIterator(), &BB, Op->getIterator());
+    Save.eraseFromParent();
+    Read->eraseFromParent();
+    return true;
+  };
+  bool Changed = false;
+  for (auto &BB : MF) {
+    bool Local = false;
+    // One elimination may make an earlier source available to a remaining
+    // ADDS. Restart after mutation; cap rescans of very large blocks.
+    for (unsigned Iter = 0; Iter != 4; ++Iter) {
+      bool Folded = false;
+      for (auto &MI : BB) {
+        if (MI.getOpcode() == RISCC::MTS && Plain(MI) && Try(MI)) {
+          Folded = Local = true;
+          break;
+        }
+      }
+      if (!Folded)
+        break;
+    }
+    if (Local) {
+      recomputeLivenessFlags(BB);
+      Changed = true;
+    }
+  }
+  return Changed;
+}
+
 static bool optimizePhysicalRegisters(MachineFunction &MF) {
   bool Changed = EnableBranchCopyPaths && coalesceLoopBranchCopyPaths(MF);
   Changed |= EnableLoopBranchRegister && keepLoopBranchValueInR0(MF);
@@ -3625,6 +3902,7 @@ public:
     Changed |= foldAddressOffsets(MF);
     Changed |= delayAddsAcrossCalls(MF);
     Changed |= shareShiftChains(MF);
+    Changed |= recoverRISCCAffineBases(MF);
     return placeRISCCAddsOperands(MF) || Changed;
   }
 };
@@ -3658,6 +3936,8 @@ public:
     Changed |= optimizeLateSignMasks(MF);
     Changed |= foldReturnTransfers(MF);
     Changed |= keepLoadBaseAtJoin(MF);
+    Changed |= foldRISCCResultCopies(MF);
+    Changed |= consumeBeforeSpill(MF);
     return pairCountedReductions(MF) || Changed;
   }
 };
@@ -3678,6 +3958,7 @@ RISCCMachineOptimizePass::run(MachineFunction &MF,
   Changed |= foldAddressOffsets(MF);
   Changed |= delayAddsAcrossCalls(MF);
   Changed |= shareShiftChains(MF);
+  Changed |= recoverRISCCAffineBases(MF);
   Changed |= placeRISCCAddsOperands(MF);
   return Changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
 }
@@ -3710,6 +3991,8 @@ RISCCReturnOptimizePass::run(MachineFunction &MF,
   Changed |= optimizeLateSignMasks(MF);
   Changed |= foldReturnTransfers(MF);
   Changed |= keepLoadBaseAtJoin(MF);
+  Changed |= foldRISCCResultCopies(MF);
+  Changed |= consumeBeforeSpill(MF);
   Changed |= pairCountedReductions(MF);
   return Changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
 }

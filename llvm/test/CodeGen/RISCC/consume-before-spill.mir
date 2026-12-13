@@ -1,0 +1,207 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+adds -run-pass=riscc-return-optimize -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed -E 's/\b(ADDS|ADD|AND|SUB|XOR|ADDI|OR|MOV)\b/\132/g' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32,+adds -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s
+# RUN: sed 's/) {/) optsize {/' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+adds -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=SIZE
+
+--- |
+  define void @copied_input() { ret void }
+  define void @copy_escapes() { ret void }
+  define void @copy_observed() { ret void }
+  define void @copy_changed() { ret void }
+  define void @merge() { ret void }
+  define void @rename() { ret void }
+  define void @direct() { ret void }
+  define void @reload_live() { ret void }
+  define void @other_observed() { ret void }
+  define void @escaped() { ret void }
+  define void @late_input() { ret void }
+...
+---
+# CHECK-LABEL: name: copied_input
+# CHECK-NOT: MTS
+# CHECK-NOT: MOV
+# CHECK: $r2 = ADD{{(32)?}} {{.*}}$r3, {{.*}}$r2
+name: copied_input
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $r3, $s7
+    $s3 = MTS $r2
+    $r2 = MOV $r3
+    $r1 = ADDI $r1, 3
+    $r2 = ADDS $r2, $s3
+    RETS implicit $s7, implicit $r1, implicit $r2
+...
+---
+# CHECK-LABEL: name: copy_escapes
+# CHECK: MTS
+# CHECK: MOV
+# CHECK: ADDS
+name: copy_escapes
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r2, $r3, $s7
+    $s2 = MTS $r2
+    $r2 = MOV $r3
+    $r1 = ADDS $r2, $s2
+    RETS implicit $s7, implicit $r1, implicit $r2
+...
+---
+# CHECK-LABEL: name: copy_observed
+# CHECK: MTS
+# CHECK: MOV
+# CHECK: ADDS
+name: copy_observed
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r2, $r3, $s7
+    $s2 = MTS $r2
+    $r2 = MOV $r3
+    $r3 = XOR $r2, $r3
+    $r2 = ADDS $r2, $s2
+    RETS implicit $s7, implicit $r2, implicit $r3
+...
+---
+# CHECK-LABEL: name: copy_changed
+# CHECK-NOT: MTS
+# CHECK: $r2 = ADD{{(32)?}} {{.*}}$r3, {{.*}}$r2
+# CHECK-NEXT: {{.*}}$r3 = ADDI
+name: copy_changed
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r2, $r3, $s7
+    $s2 = MTS $r2
+    $r2 = MOV $r3
+    $r3 = ADDI $r3, 5
+    $r2 = ADDS $r2, $s2
+    RETS implicit $s7, implicit $r2, implicit $r3
+...
+---
+# Combine two inputs, preserving an unrelated overwrite of the first.
+# CHECK-LABEL: name: merge
+# CHECK: $r3 = ADD{{(32)?}} {{.*}}$r3, {{.*}}$r1
+# CHECK-NEXT: $r1 = XOR
+# CHECK-NEXT: $s4 = MTS {{.*}}$r3
+# CHECK-NEXT: $r3 = AND
+# CHECK-NEXT: RETS
+# SIZE-LABEL: name: merge
+# SIZE: $s2 = MTS
+# SIZE: $r4 = MFS
+name: merge
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $r3, $r5, $s7
+    $s4 = MTS $r1
+    $r1 = XOR $r2, $r5
+    $s2 = MTS $r3
+    $r3 = AND $r5, $r1
+    $r4 = MFS $s2
+    $r2 = ADDS $r4, $s4
+    $s4 = MTS $r2
+    RETS implicit $s7, implicit $s4, implicit $r3
+...
+---
+# Noncommutative consumer. The new value of the other input has two uses.
+# CHECK-LABEL: name: rename
+# CHECK: $r1 = SUB{{(32)?}} {{.*}}$r3, {{.*}}$r1
+# CHECK-NEXT: $r3 = AND
+# CHECK-NEXT: {{.*}}$r3 = XOR
+# CHECK-NEXT: $r5 = OR{{(32)?}} {{.*}}$r3, {{.*}}$r2
+# CHECK-NEXT: $r1 = ADD{{(32)?}} {{.*}}$r3, {{.*}}$r1
+name: rename
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $r3, $r4, $s7
+    $s5 = MTS $r3
+    $r3 = AND $r4, $r2
+    $r3 = MFS $s5
+    renamable $r3 = SUB $r3, $r1
+    renamable $r1 = XOR $r2, $r4
+    $r5 = OR renamable $r1, $r2
+    $r1 = ADD renamable $r1, renamable $r3
+    RETS implicit $s7, implicit $r1, implicit $r5
+...
+---
+# CHECK-LABEL: name: direct
+# CHECK-NOT: MTS
+# CHECK: $r0 = ADD{{(32)?}} {{.*}}$r2, {{.*}}$r3
+name: direct
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r2, $r3, $s7
+    $s3 = MTS $r3
+    $r2 = ADDI $r2, 1
+    $r0 = ADDS $r2, $s3
+    RETS implicit $s7, implicit $r0
+...
+---
+# CHECK-LABEL: name: reload_live
+# CHECK: MFS
+name: reload_live
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $r3, $s7
+    $s3 = MTS $r3
+    $r3 = AND $r2, $r1
+    $r3 = MFS $s3
+    $r1 = SUB $r1, $r3
+    RETS implicit $s7, implicit $r1, implicit $r3
+...
+---
+# CHECK-LABEL: name: other_observed
+# CHECK: MFS
+name: other_observed
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $r3, $s7
+    $s3 = MTS $r3
+    $r2 = ADD $r2, $r1
+    $r3 = MFS $s3
+    $r1 = SUB $r1, $r3
+    RETS implicit $s7, implicit $r1, implicit $r2
+...
+---
+# CHECK-LABEL: name: escaped
+# CHECK: MTS
+# CHECK: ADDS
+name: escaped
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $r2, $r3, $s7
+    $s4 = MTS $r3
+    $r0 = ADDS $r2, $s4
+  bb.1:
+    liveins: $s4, $s7, $r0
+    $r1 = MFS $s4
+    RETS implicit $s7, implicit $r0, implicit $r1
+...
+---
+# CHECK-LABEL: name: late_input
+# CHECK: $s2 = MTS
+# CHECK: MFS
+# CHECK: ADDS
+name: late_input
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $r3, $s7
+    $s4 = MTS $r1
+    $r1 = XOR $r2, $r3
+    $r3 = AND $r2, $r1
+    $s2 = MTS $r3
+    $r3 = OR $r1, $r2
+    $r4 = MFS $s2
+    $r2 = ADDS $r4, $s4
+    $s4 = MTS $r2
+    RETS implicit $s7, implicit $s4, implicit $r3
+...

@@ -149,6 +149,7 @@ RISCCTargetLowering::RISCCTargetLowering(const TargetMachine &TM,
   setTargetDAGCombine(ISD::MUL);
   setTargetDAGCombine(ISD::AND);
   setTargetDAGCombine(ISD::OR);
+  setTargetDAGCombine(ISD::XOR);
   setTargetDAGCombine(ISD::SELECT);
   setTargetDAGCombine(ISD::SUB);
 
@@ -464,10 +465,36 @@ static SDValue removeOverwrittenStore(StoreSDNode *Store,
   return {};
 }
 
-// IR reassociation can turn acc + ((x << n) | (x >> (XLEN - n))) into
-// (acc + (x << n)) + (x >> (XLEN - n)). Recover the disjoint shift pair
-// before either variable shift becomes a separate runtime call.
-static SDValue combineRotateAdd(SDNode *N, SelectionDAG &DAG) {
+// Adding a wide constant with an all-ones high word leaves Hi + Carry - 1.
+// A nonzero low addend guarantees Sum != Lo, so swapping SLTU's operands
+// gives the borrow directly, without an inversion or a high-word decrement.
+static SDValue combineCarryDecrement(SDNode *N, SelectionDAG &DAG) {
+  SDValue Add = N->getOperand(0);
+  if (!isAllOnesConstant(N->getOperand(1)) || Add.getOpcode() != ISD::ADD ||
+      !Add.hasOneUse())
+    return {};
+  for (unsigned I = 0; I != 2; ++I) {
+    SDValue Carry = Add.getOperand(I);
+    if (Carry.getOpcode() != RISCCISD::SET_CC || !Carry.hasOneUse() ||
+        Carry.getConstantOperandVal(2) != ISD::SETULT)
+      continue;
+    SDValue Sum = Carry.getOperand(0), Lo = Carry.getOperand(1);
+    if (Sum.getOpcode() != ISD::ADD || Sum.getOperand(0) != Lo ||
+        !isa<ConstantSDNode>(Sum.getOperand(1)) ||
+        isNullConstant(Sum.getOperand(1)))
+      continue;
+    SDLoc DL(N);
+    EVT VT = N->getValueType(0);
+    SDValue Borrow = DAG.getNode(RISCCISD::SET_CC, DL, VT, Lo, Sum,
+                                 Carry.getOperand(2));
+    return DAG.getNode(ISD::SUB, DL, VT, Add.getOperand(1 - I), Borrow);
+  }
+  return {};
+}
+
+// Reassociation can separate the two disjoint halves of a rotate under
+// ADD, OR or XOR. Recover them before either shift becomes a runtime call.
+static SDValue combineReassociatedRotate(SDNode *N, SelectionDAG &DAG) {
   EVT VT = N->getValueType(0);
   unsigned Bits = VT.getSizeInBits();
   auto IsComplement = [&](SDValue A, SDValue B) {
@@ -477,7 +504,7 @@ static SDValue combineRotateAdd(SDNode *N, SelectionDAG &DAG) {
   };
   for (unsigned Outer = 0; Outer != 2; ++Outer) {
     SDValue Sum = N->getOperand(Outer), Other = N->getOperand(1 - Outer);
-    if (Sum.getOpcode() != ISD::ADD || !Sum.hasOneUse())
+    if (Sum.getOpcode() != N->getOpcode() || !Sum.hasOneUse())
       continue;
     for (unsigned Inner = 0; Inner != 2; ++Inner) {
       SDValue Left = Sum.getOperand(Inner), Right = Other;
@@ -500,7 +527,8 @@ static SDValue combineRotateAdd(SDNode *N, SelectionDAG &DAG) {
       }
       SDLoc DL(N);
       SDValue Rotate = DAG.getNode(Opcode, DL, VT, Left.getOperand(0), Count);
-      return DAG.getNode(ISD::ADD, DL, VT, Sum.getOperand(1 - Inner), Rotate);
+      return DAG.getNode(N->getOpcode(), DL, VT, Sum.getOperand(1 - Inner),
+                         Rotate);
     }
   }
   return {};
@@ -519,9 +547,33 @@ SDValue RISCCTargetLowering::PerformDAGCombine(SDNode *N,
       !STI.isNano() && N->getValueType(0) == VT) {
     SDValue Inner = N->getOperand(0), Count = N->getOperand(1);
     if ((Inner.getOpcode() != ISD::ROTL && Inner.getOpcode() != ISD::ROTR) ||
-        !Inner.hasOneUse() || isa<ConstantSDNode>(Count) ||
-        isa<ConstantSDNode>(Inner.getOperand(1)))
+        !Inner.hasOneUse())
       return {};
+
+    auto *InnerC = dyn_cast<ConstantSDNode>(Inner.getOperand(1));
+    auto *OuterC = dyn_cast<ConstantSDNode>(Count);
+    if (InnerC || OuterC) {
+      if (InnerC && OuterC)
+        return {};
+      // Adjust the variable count in its own direction with one ADDI.
+      // Keep short funnels: adjusting a bounded count may also need a mask.
+      unsigned K = (InnerC ? InnerC : OuterC)->getZExtValue() & (Bits - 1);
+      if (std::min(K, Bits - K) <= 2)
+        return {};
+      unsigned Op = InnerC ? N->getOpcode() : Inner.getOpcode();
+      SDValue Variable = InnerC ? Count : Inner.getOperand(1);
+      int Offset = static_cast<int>(K);
+      if (Inner.getOpcode() != N->getOpcode())
+        Offset = -Offset;
+      else if (STI.hasVsh())
+        // VSH also needs -Total. Keep its constant positive for LDI
+        // instead of loading a negative literal from the RC32 pool.
+        Offset -= static_cast<int>(Bits);
+      SDValue Total = DAG.getNode(ISD::ADD, DL, VT,
+                                  DAG.getZExtOrTrunc(Variable, DL, VT),
+                                  DAG.getSignedConstant(Offset, DL, VT));
+      return DAG.getNode(Op, DL, VT, Inner.getOperand(0), Total);
+    }
 
     // Both VSH and the rotate helpers use counts modulo XLEN, so wrapping
     // word arithmetic preserves the count. Prefer a left rotate for opposite
@@ -546,8 +598,17 @@ SDValue RISCCTargetLowering::PerformDAGCombine(SDNode *N,
     }
   }
 
-  if (N->getOpcode() == ISD::ADD && !STI.isNano() && N->getValueType(0) == VT)
-    return combineRotateAdd(N, DAG);
+  if (N->getOpcode() == ISD::ADD && N->getValueType(0) == VT)
+    if (SDValue Result = combineCarryDecrement(N, DAG))
+      return Result;
+
+  // With VSH a boolean rotate still needs both shifts and the merge.
+  if (!STI.isNano() && N->getValueType(0) == VT &&
+      (N->getOpcode() == ISD::ADD ||
+       (!STI.hasVsh() && (N->getOpcode() == ISD::OR ||
+                          N->getOpcode() == ISD::XOR))))
+    if (SDValue Result = combineReassociatedRotate(N, DAG))
+      return Result;
 
   // Overflow legalization can produce SETCC, an i1 mask, then a comparison
   // just to branch. Fold after legalization, when the predicate is available.
@@ -614,6 +675,18 @@ SDValue RISCCTargetLowering::PerformDAGCombine(SDNode *N,
   if (N->getOpcode() == ISD::OR && !STI.isNano() && N->getValueType(0) == VT) {
     SDValue A = N->getOperand(0);
     SDValue B = N->getOperand(1);
+
+    // Factor one matching lowered shift at a time. Each step removes an
+    // instruction without splitting an immediate or duplicating a shared shift.
+    // Revisit the inner OR for longer chains and let users fold in more fields.
+    if (A.getOpcode() == RISCCISD::SHL && B.getOpcode() == RISCCISD::SHL &&
+        A.hasOneUse() && B.hasOneUse() && A.getOperand(1) == B.getOperand(1)) {
+      SDValue Inner = DAG.getNode(ISD::OR, DL, VT, A.getOperand(0),
+                                  B.getOperand(0));
+      DCI.AddToWorklist(Inner.getNode());
+      return DAG.getNode(RISCCISD::SHL, DL, VT, Inner, A.getOperand(1));
+    }
+
     SDValue High;
     SDValue Low;
     for (unsigned Count = 1; Count <= 2; ++Count) {
@@ -1649,8 +1722,20 @@ static void simplifyMaskedComparison(SDValue &LHS, SDValue &RHS,
 // subtraction cannot overflow. Check the entire value range, not just its sign.
 static bool useSubtractionSignTest(SDValue Value, int64_t &Immediate,
                                   ISD::CondCode &CC, SelectionDAG &DAG) {
-  if (CC != ISD::SETLT && CC != ISD::SETGE && CC != ISD::SETLE &&
-      CC != ISD::SETGT)
+  // For two nonnegative operands unsigned and signed order agree, and
+  // subtraction cannot overflow. Reject high-bit bounds before incrementing
+  // so an unsigned maximum cannot wrap to zero.
+  if (ISD::isUnsignedIntSetCC(CC)) {
+    if (!DAG.getMachineFunction().getFunction().hasOptSize() || Immediate < 0)
+      return false;
+    int64_t Bound = Immediate + (CC == ISD::SETULE || CC == ISD::SETUGT);
+    if (!isInt<8>(Bound) || !DAG.computeKnownBits(Value).isNonNegative())
+      return false;
+    Immediate = Bound;
+    CC = CC == ISD::SETULT || CC == ISD::SETULE ? ISD::SETLT : ISD::SETGE;
+    return true;
+  }
+  if (!ISD::isSignedIntSetCC(CC))
     return false;
   APInt Bound(Value.getValueSizeInBits(), Immediate, true);
   if (CC == ISD::SETLE || CC == ISD::SETGT) {
