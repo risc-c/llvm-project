@@ -15,14 +15,14 @@
 
 # CHECK-LABEL: name: clobber_after_store
 # CHECK:       bb.1.loop:
-# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[2-6])}}
-# CHECK:       {{(ST(32)? killed \$r2, %stack\.0, 0|\$s[2-6] = MTS killed \$r2)}}
+# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[24-7])}}
+# CHECK:       {{(ST(32)? killed \$r2, %stack\.0, 0|\$s[24-7] = MTS killed \$r2)}}
 # CHECK:       {{\$r2 = MOV(32)?.*\$r3}}
 
 # CHECK-LABEL: name: different_store_live
 # CHECK:       bb.1.loop:
-# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[2-6])}}
-# CHECK:       {{(ST(32)? killed \$r3, %stack\.0, 0|\$s[2-6] = MTS killed \$r3)}}
+# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[24-7])}}
+# CHECK:       {{(ST(32)? killed \$r3, %stack\.0, 0|\$s[24-7] = MTS killed \$r3)}}
 # CHECK:       {{\$r4 = MOV(32)?.*\$r2}}
 
 # A store from another register is legal when the working register is dead
@@ -43,55 +43,55 @@
 # CHECK-LABEL: name: live_in_loop
 # CHECK:       bb.1.loop:
 # CHECK:       liveins: $r0, $r2
-# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[2-6])}}
-# CHECK:       {{(ST(32)? killed \$r2, %stack\.0, 0|\$s[2-6] = MTS killed \$r2)}}
+# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[24-7])}}
+# CHECK:       {{(ST(32)? killed \$r2, %stack\.0, 0|\$s[24-7] = MTS killed \$r2)}}
 
 # CHECK-LABEL: name: live_out_r2
 # CHECK:       bb.1.loop:
-# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[2-6])}}
+# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[24-7])}}
 # CHECK:       bb.3.exit:
-# CHECK:       liveins: $r2, $s7
-# CHECK:       RETS implicit $s7, implicit $r2
+# CHECK:       liveins: $r2, $s3
+# CHECK:       RETS implicit $s3, implicit $r2
 
 # CHECK-LABEL: name: escaped_frameaddr
 # CHECK:       bb.1.loop:
-# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[2-6])}}
-# CHECK:       {{(ST(32)? killed \$r2, %stack\.0, 0|\$s[2-6] = MTS killed \$r2)}}
+# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[24-7])}}
+# CHECK:       {{(ST(32)? killed \$r2, %stack\.0, 0|\$s[24-7] = MTS killed \$r2)}}
 # CHECK:       bb.3.exit:
 # CHECK:       RETS
 
 # CHECK-LABEL: name: volatile_slot
 # CHECK:       bb.1.loop:
-# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0 :: \(volatile load|\$r2 = MFS \$s[2-6])}}
-# CHECK:       {{(ST(32)? killed \$r2, %stack\.0, 0 :: \(volatile store|\$s[2-6] = MTS killed \$r2)}}
+# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0 :: \(volatile load|\$r2 = MFS \$s[24-7])}}
+# CHECK:       {{(ST(32)? killed \$r2, %stack\.0, 0 :: \(volatile store|\$s[24-7] = MTS killed \$r2)}}
 
 # CHECK-LABEL: name: call_in_loop
 # CHECK:       bb.1.loop:
-# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[2-6])}}
+# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[24-7])}}
 # CHECK:       CALL
 
 # CHECK-LABEL: name: shared_exit
 # CHECK:       bb.2.loop:
-# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[2-6])}}
-# CHECK:       {{(ST(32)? killed \$r2, %stack\.0, 0|\$s[2-6] = MTS killed \$r2)}}
+# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[24-7])}}
+# CHECK:       {{(ST(32)? killed \$r2, %stack\.0, 0|\$s[24-7] = MTS killed \$r2)}}
 # CHECK:       bb.4.exit:
 
 # An otherwise-profitable loop must remain untouched when the function is
 # optnone; this guard is exercised by the pass-level option check.
 # CHECK-LABEL: name: optnone_loop
 # CHECK:       bb.1.loop:
-# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[2-6])}}
-# CHECK:       {{(ST(32)? killed \$r2, %stack\.0, 0|\$s[2-6] = MTS killed \$r2)}}
+# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[24-7])}}
+# CHECK:       {{(ST(32)? killed \$r2, %stack\.0, 0|\$s[24-7] = MTS killed \$r2)}}
 
 # CHECK-LABEL: name: debug_slot
 # CHECK:       bb.1.loop:
 # CHECK:       DBG_VALUE $noreg,
-# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[2-6])}}
+# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[24-7])}}
 
 # One invariant load can move without growing the sequence or borrowing R1.
 # CHECK-LABEL: name: hoist_single_reload
 # CHECK:       bb.0.entry:
-# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[2-6])}}
+# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[24-7])}}
 # CHECK:       bb.1.loop:
 # CHECK-NOT:   %stack.0
 # CHECK-NOT:   MFS
@@ -100,7 +100,7 @@
 # A rarely executed reload does not repay an unconditional preheader load.
 # CHECK-LABEL: name: cold_single_reload
 # CHECK:       bb.2.reload:
-# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[2-6])}}
+# CHECK:       {{(\$r2 = LD(32)? %stack\.0, 0|\$r2 = MFS \$s[24-7])}}
 # CHECK:       $r3 = ADD{{(32)?}} {{(killed )?}}$r2, $r4
 
 --- |
@@ -203,12 +203,12 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $r3, $s7
+    liveins: $r0, $r1, $r3, $s3
     successors: %bb.1.loop
     ST killed $r1, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r3, $s7
+    liveins: $r0, $r3, $s3
     successors: %bb.2.latch
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 1
@@ -216,7 +216,7 @@ body: |
     $r2 = MOV killed $r3
     JMP8 %bb.2.latch
   bb.2.latch:
-    liveins: $r0, $r3, $s7
+    liveins: $r0, $r3, $s3
     successors: %bb.1.loop(0x7f000000), %bb.3.exit(0x01000000)
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 2
@@ -225,9 +225,9 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.3.exit
   bb.3.exit:
-    liveins: $s7
+    liveins: $s3
     $r1 = LD %stack.0, 0 :: (load (s16) from %stack.0)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: different_store_live
@@ -237,12 +237,12 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $r3, $s7
+    liveins: $r0, $r1, $r3, $s3
     successors: %bb.1.loop
     ST killed $r1, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.2.latch
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r3 = MOV $r2
@@ -250,7 +250,7 @@ body: |
     $r4 = MOV $r2
     JMP8 %bb.2.latch
   bb.2.latch:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.1.loop(0x7f000000), %bb.3.exit(0x01000000)
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r3 = MOV $r2
@@ -259,8 +259,8 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.3.exit
   bb.3.exit:
-    liveins: $r4, $s7
-    RETS implicit $s7, implicit $r4
+    liveins: $r4, $s3
+    RETS implicit $s3, implicit $r4
 ...
 ---
 name: other_reg_reset
@@ -270,19 +270,19 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $s7
+    liveins: $r0, $r1, $s3
     successors: %bb.1.loop
     ST killed $r1, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.2.latch
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r3 = MOV killed $r2
     ST killed $r3, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.2.latch
   bb.2.latch:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.1.loop(0x7f000000), %bb.3.exit(0x01000000)
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r3 = MOV killed $r2
@@ -290,7 +290,7 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.3.exit
   bb.3.exit:
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: hoist_single_reload
@@ -302,20 +302,20 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop
     ST $r0, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop(0x7f000000), %bb.2.exit(0x01000000)
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r3 = ADD $r2, $r4
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r1, $s7
-    RETS implicit $s7, implicit $r1
+    liveins: $r1, $s3
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: cold_single_reload
@@ -327,24 +327,24 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop
     ST $r0, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.2.reload(0x01000000), %bb.3.exit(0x7f000000)
     BNEZ %bb.2.reload, implicit $r0
     JMP8 %bb.3.exit
   bb.2.reload:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r3 = ADD $r2, $r4
     JMP8 %bb.1.loop
   bb.3.exit:
-    liveins: $r1, $s7
-    RETS implicit $s7, implicit $r1
+    liveins: $r1, $s3
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: live_in_loop
@@ -354,19 +354,19 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $r2, $s7
+    liveins: $r0, $r1, $r2, $s3
     successors: %bb.1.loop
     ST killed $r1, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r2, $s7
+    liveins: $r0, $r2, $s3
     successors: %bb.2.latch
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 1
     ST killed $r2, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.2.latch
   bb.2.latch:
-    liveins: $r0, $r2, $s7
+    liveins: $r0, $r2, $s3
     successors: %bb.1.loop(0x7f000000), %bb.3.exit(0x01000000)
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 2
@@ -374,7 +374,7 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.3.exit
   bb.3.exit:
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: live_out_r2
@@ -384,19 +384,19 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $r3, $s7
+    liveins: $r0, $r1, $r3, $s3
     successors: %bb.1.loop
     ST killed $r1, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r3, $s7
+    liveins: $r0, $r3, $s3
     successors: %bb.2.latch
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 1
     ST killed $r2, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.2.latch
   bb.2.latch:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.1.loop(0x7f000000), %bb.3.exit(0x01000000)
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 2
@@ -404,8 +404,8 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.3.exit
   bb.3.exit:
-    liveins: $r2, $s7
-    RETS implicit $s7, implicit $r2
+    liveins: $r2, $s3
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: escaped_frameaddr
@@ -415,20 +415,20 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $r5, $s7
+    liveins: $r0, $r1, $r5, $s3
     successors: %bb.1.loop
     ST killed $r1, %stack.0, 0 :: (store (s16) into %stack.0)
     $r5 = FRAMEADDR %stack.0, 0
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r5, $s7
+    liveins: $r0, $r5, $s3
     successors: %bb.2.latch
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 1
     ST killed $r2, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.2.latch
   bb.2.latch:
-    liveins: $r0, $r5, $s7
+    liveins: $r0, $r5, $s3
     successors: %bb.1.loop(0x7f000000), %bb.3.exit(0x01000000)
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 2
@@ -436,7 +436,7 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.3.exit
   bb.3.exit:
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: volatile_slot
@@ -446,19 +446,19 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $s7
+    liveins: $r0, $r1, $s3
     successors: %bb.1.loop
     ST killed $r1, %stack.0, 0 :: (volatile store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.2.latch
     $r2 = LD %stack.0, 0 :: (volatile load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 1
     ST killed $r2, %stack.0, 0 :: (volatile store (s16) into %stack.0)
     JMP8 %bb.2.latch
   bb.2.latch:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.1.loop(0x7f000000), %bb.3.exit(0x01000000)
     $r2 = LD %stack.0, 0 :: (volatile load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 2
@@ -466,7 +466,7 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.3.exit
   bb.3.exit:
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: call_in_loop
@@ -478,20 +478,20 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $r3, $s7
+    liveins: $r0, $r1, $r3, $s3
     successors: %bb.1.loop
     ST killed $r1, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r3, $s7
+    liveins: $r0, $r3, $s3
     successors: %bb.2.latch
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 1
     ST killed $r2, %stack.0, 0 :: (store (s16) into %stack.0)
-    CALL $r3, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL $r3, csr_riscc, implicit-def $s3, implicit-def $r0
     JMP8 %bb.2.latch
   bb.2.latch:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.1.loop(0x7f000000), %bb.3.exit(0x01000000)
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 2
@@ -499,7 +499,7 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.3.exit
   bb.3.exit:
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: shared_exit
@@ -509,17 +509,17 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $s7
+    liveins: $r0, $r1, $s3
     successors: %bb.1.preheader, %bb.3.bypass
     BNEZ %bb.3.bypass, implicit $r0
     JMP8 %bb.1.preheader
   bb.1.preheader:
-    liveins: $r0, $r1, $s7
+    liveins: $r0, $r1, $s3
     successors: %bb.2.loop
     ST killed $r1, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.2.loop
   bb.2.loop:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.2.loop(0x7f000000), %bb.4.exit(0x01000000)
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 1
@@ -530,9 +530,9 @@ body: |
     successors: %bb.4.exit
     JMP8 %bb.4.exit
   bb.4.exit:
-    liveins: $s7
+    liveins: $s3
     $r1 = LD %stack.0, 0 :: (load (s16) from %stack.0)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: optnone_loop
@@ -542,19 +542,19 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $s7
+    liveins: $r0, $r1, $s3
     successors: %bb.1.loop
     ST killed $r1, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.2.latch
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 1
     ST killed $r2, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.2.latch
   bb.2.latch:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.1.loop(0x7f000000), %bb.3.exit(0x01000000)
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 2
@@ -562,7 +562,7 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.3.exit
   bb.3.exit:
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: debug_slot
@@ -572,12 +572,12 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $s7
+    liveins: $r0, $r1, $s3
     successors: %bb.1.loop
     ST killed $r1, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.2.latch
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     DBG_VALUE %stack.0, 0, !5, !DIExpression(), debug-location !7
@@ -585,7 +585,7 @@ body: |
     ST killed $r2, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.2.latch
   bb.2.latch:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.1.loop(0x7f000000), %bb.3.exit(0x01000000)
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 2
@@ -593,4 +593,4 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.3.exit
   bb.3.exit:
-    RETS implicit $s7
+    RETS implicit $s3

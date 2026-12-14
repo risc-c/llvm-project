@@ -18,10 +18,10 @@ name: interleaved
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r0, $s7
+    liveins: $r1, $r0, $s3
     JMP8 %bb.1
   bb.1:
-    liveins: $r1, $r0, $s7
+    liveins: $r1, $r0, $s3
     renamable $r2 = MOV renamable $r1
     $r0 = ADDI $r0, -1
     renamable $r2 = ADDI renamable $r2, 3
@@ -29,8 +29,8 @@ body: |
     $r1 = ADDI $r1, 7
     BNEZ %bb.1, implicit $r0
   bb.2:
-    liveins: $r1, $r2, $s7
-    RETS implicit $s7, implicit $r1, implicit $r2
+    liveins: $r1, $r2, $s3
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 # CHECK-LABEL: name: base_observed
 # CHECK: $r2 = MOV{{(32)?}} {{.*}}$r3
@@ -43,10 +43,10 @@ name: base_observed
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r0, $r3, $s7
+    liveins: $r0, $r3, $s3
     JMP8 %bb.1
   bb.1:
-    liveins: $r0, $r3, $s7
+    liveins: $r0, $r3, $s3
     renamable $r2 = MOV renamable $r3
     renamable $r2 = ADDI renamable $r2, -1
     $r1 = LDB $r3
@@ -55,6 +55,6 @@ body: |
     $r0 = ADDI $r0, -1
     BNEZ %bb.1, implicit $r0
   bb.2:
-    liveins: $r1, $r2, $s7
-    RETS implicit $s7, implicit $r1, implicit $r2
+    liveins: $r1, $r2, $s3
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...

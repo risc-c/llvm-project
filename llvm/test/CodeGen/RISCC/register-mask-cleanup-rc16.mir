@@ -12,7 +12,7 @@ body: |
     %2:gpr = LDI16 255
     %3:gpr = AND %1, %2
     $r1 = COPY %3
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 # CHECK-LABEL: name: byte_mask
 # CHECK: %3:gpr = COPY %1
@@ -29,7 +29,7 @@ body: |
     %2:gpr = LDI16 255
     %3:gpr = AND %2, %1
     $r1 = COPY %3
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 # CHECK-LABEL: name: commuted_byte_mask
 # CHECK: %3:gpr = COPY %1
@@ -46,7 +46,7 @@ body: |
     %2:gpr = LDI 127
     %3:gpr = AND %1, %2
     $r1 = COPY %3
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 # CHECK-LABEL: name: retain_narrower_mask
 # CHECK: %3:gpr = AND %1, %2
@@ -62,7 +62,7 @@ body: |
     %2:gpr = LDI16 255
     %3:gpr = AND %1, %2
     $r1 = COPY %3
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 # CHECK-LABEL: name: retain_signed_mask
 # CHECK: %3:gpr = AND %1, %2

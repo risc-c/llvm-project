@@ -25,11 +25,11 @@ body: |
   bb.0:
     $r6 = LDI16 12345
     $r1 = COPY $r6
-    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s7, implicit-def $r0, implicit $r1
+    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s3, implicit-def $r0, implicit $r1
     $r2 = LDI 7
     $r3 = COPY killed $r6
-    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s7, implicit-def $r0, implicit $r2, implicit $r3
-    RETS implicit $s7
+    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s3, implicit-def $r0, implicit $r2, implicit $r3
+    RETS implicit $s3
 ...
 ---
 # CHECK-LABEL: name: tail_arg
@@ -45,9 +45,9 @@ body: |
   bb.0:
     renamable $r4 = LDI16 6789
     $r2 = COPY renamable $r4
-    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s7, implicit-def $r0, implicit $r2
+    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s3, implicit-def $r0, implicit $r2
     $r2 = COPY killed renamable $r4
-    TAIL16 @sink, csr_riscc_callpreserved, implicit $s7, implicit $r2
+    TAIL16 @sink, csr_riscc_callpreserved, implicit $s3, implicit $r2
 ...
 ---
 # CHECK-LABEL: name: speed
@@ -59,9 +59,9 @@ body: |
   bb.0:
     $r4 = LDI16 6789
     $r2 = COPY $r4
-    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s7, implicit-def $r0, implicit $r2
+    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s3, implicit-def $r0, implicit $r2
     $r2 = COPY $r4
-    TAIL16 @sink, csr_riscc_callpreserved, implicit $s7, implicit $r2
+    TAIL16 @sink, csr_riscc_callpreserved, implicit $s3, implicit $r2
 ...
 ---
 # CHECK-LABEL: name: extra_use
@@ -74,10 +74,10 @@ body: |
   bb.0:
     $r5 = LDI16 4567
     $r3 = COPY $r5
-    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s7, implicit-def $r0, implicit $r3
+    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s3, implicit-def $r0, implicit $r3
     $r1 = COPY $r5
     $r2 = XOR $r1, $r5
-    TAIL16 @sink, csr_riscc_callpreserved, implicit $s7, implicit $r1, implicit $r2
+    TAIL16 @sink, csr_riscc_callpreserved, implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 # CHECK-LABEL: name: load_gap
@@ -93,9 +93,9 @@ body: |
     $r5 = LDI16 9876
     $r1 = ADD $r1, $r3
     $r2 = COPY $r5
-    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s7, implicit-def $r0, implicit $r1, implicit $r2
+    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s3, implicit-def $r0, implicit $r1, implicit $r2
     $r2 = COPY $r5
-    TAIL16 @sink, csr_riscc_callpreserved, implicit $s7, implicit $r2
+    TAIL16 @sink, csr_riscc_callpreserved, implicit $s3, implicit $r2
 ...
 ---
 # CHECK-LABEL: name: redefined
@@ -108,8 +108,8 @@ body: |
   bb.0:
     $r6 = LDI16 5432
     $r1 = COPY $r6
-    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s7, implicit-def $r0, implicit $r1
+    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s3, implicit-def $r0, implicit $r1
     $r6 = LDI16 4321
     $r1 = COPY $r6
-    TAIL16 @sink, csr_riscc_callpreserved, implicit $s7, implicit $r1
+    TAIL16 @sink, csr_riscc_callpreserved, implicit $s3, implicit $r1
 ...

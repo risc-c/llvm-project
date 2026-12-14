@@ -26,7 +26,7 @@ define i16 @forward(i16 %a, i16 %b, i16 %c, i16 %d) {
 ; CHECK-NOT: ret
 ; CHECK: .Lfunc_end
 ; OFF-LABEL: forward:
-; OFF: jall s7, four
+; OFF: jall s3, four
   %r = tail call i16 @four(i16 %a, i16 %b, i16 %c, i16 %d)
   ret i16 %r
 }
@@ -66,9 +66,9 @@ define i16 @local_frame(i16 %a, i16 %b, i16 %c, i16 %d) {
 ; overwrite immutable incoming argument slots above our frame.
 define i16 @after_call(i16 %a, i16 %b, i16 %c, i16 %d) {
 ; CHECK-LABEL: after_call:
-; RC16: jall s7, first
-; RC32: jalr s7,
-; CHECK: mts s7,
+; RC16: jall s3, first
+; RC32: jalr s3,
+; CHECK: mts s3,
 ; RC16: jall s0, four
 ; RC32: jalr s0, r0
   %v = call i16 @first(i16 %a)
@@ -78,8 +78,8 @@ define i16 @after_call(i16 %a, i16 %b, i16 %c, i16 %d) {
 
 define i16 @changed(i16 %a, i16 %b, i16 %c, i16 %d) {
 ; CHECK-LABEL: changed:
-; RC16: jall s7, four
-; RC32: jalr s7,
+; RC16: jall s3, four
+; RC32: jalr s3,
   %v = add i16 %d, 1
   %r = tail call i16 @four(i16 %a, i16 %b, i16 %c, i16 %v)
   ret i16 %r
@@ -96,24 +96,24 @@ define i16 @mandatory(i16 %a, i16 %b, i16 %c, i16 %d) {
 
 define i16 @swapped(i16 %a, i16 %b, i16 %c, i16 %d, i16 %e) {
 ; CHECK-LABEL: swapped:
-; RC16: jall s7, five
-; RC32: jalr s7,
+; RC16: jall s3, five
+; RC32: jalr s3,
   %r = tail call i16 @five(i16 %a, i16 %b, i16 %c, i16 %e, i16 %d)
   ret i16 %r
 }
 
 define i16 @different_extension(i16 %a, i16 %b, i16 %c, i8 signext %d) {
 ; CHECK-LABEL: different_extension:
-; RC16: jall s7, narrow
-; RC32: jalr s7,
+; RC16: jall s3, narrow
+; RC32: jalr s3,
   %r = tail call i16 @narrow(i16 %a, i16 %b, i16 %c, i8 zeroext %d)
   ret i16 %r
 }
 
 define i16 @local_slot(i16 %a, i16 %b, i16 %c, i16 %d) {
 ; CHECK-LABEL: local_slot:
-; RC16: jall s7, four
-; RC32: jalr s7,
+; RC16: jall s3, four
+; RC32: jalr s3,
   %slot = alloca i16, align 2
   store volatile i16 %d, ptr %slot, align 2
   %v = load volatile i16, ptr %slot, align 2

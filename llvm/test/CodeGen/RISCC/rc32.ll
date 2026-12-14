@@ -29,7 +29,7 @@ define void @literal_before_long_body() {
 define i32 @literal_call(i32 %x) {
 ; CHECK-LABEL: literal_call:
 ; CHECK:       ldpc r0, [[CALLEE:.Ltmp[0-9]+]]
-; CHECK-NEXT:  jalr s7, r0
+; CHECK-NEXT:  jalr s3, r0
 ; CHECK:       addi r1, 1
 ; CHECK:       jalr s0, r0
 ; CHECK:       [[CALLEE]]:
@@ -46,7 +46,7 @@ define i32 @memory(i32 %value) {
 ; CHECK:       ld {{r[0-7]}}, {{\[}}[[WORD_ADDR]] + 0]
 ; CHECK-DAG:   st r1, {{\[}}[[WORD_ADDR]] + 0]
 ; CHECK-DAG:   ldhs {{r[0-7]}}, {{\[}}[[HALF_ADDR]]]
-; CHECK:       ret s7
+; CHECK:       ret s3
 ; CHECK:       [[WORD]]:
 ; CHECK-NEXT:  .long word
 ; CHECK-NEXT:  [[HALF]]:
@@ -101,7 +101,7 @@ define i32 @four_arguments(i32 %a, i32 %b, i32 %c, i32 %d) {
 ; CHECK-NOT:   addi r7,
 ; CHECK:       ld {{r[0-7]}}, [r7 + 0]
 ; CHECK-NOT:   addi r7,
-; CHECK:       ret s7
+; CHECK:       ret s3
   %ab = add i32 %a, %b
   %cd = add i32 %c, %d
   %result = add i32 %ab, %cd
@@ -110,7 +110,7 @@ define i32 @four_arguments(i32 %a, i32 %b, i32 %c, i32 %d) {
 
 define i32 @constant_shl_19(i32 %value) minsize {
 ; CHECK-LABEL: constant_shl_19:
-; CHECK:       jalr s7, r0
+; CHECK:       jalr s3, r0
 ; CHECK:       .long call_target(__riscc_shlsi19)
 ; FULL-LABEL:  constant_shl_19:
 ; FULL:        slli [[SHL:r[0-7]]], r1, 8
@@ -122,7 +122,7 @@ define i32 @constant_shl_19(i32 %value) minsize {
 
 define i32 @constant_lshr_19(i32 %value) minsize {
 ; CHECK-LABEL: constant_lshr_19:
-; CHECK:       jalr s7, r0
+; CHECK:       jalr s3, r0
 ; CHECK:       .long call_target(__riscc_lshrsi19)
 ; FULL-LABEL:  constant_lshr_19:
 ; FULL:        srli [[LSHR:r[0-7]]], r1, 8
@@ -134,7 +134,7 @@ define i32 @constant_lshr_19(i32 %value) minsize {
 
 define i32 @constant_ashr_19(i32 %value) minsize {
 ; CHECK-LABEL: constant_ashr_19:
-; CHECK:       jalr s7, r0
+; CHECK:       jalr s3, r0
 ; CHECK:       .long call_target(__riscc_ashrsi19)
 ; FULL-LABEL:  constant_ashr_19:
 ; FULL:        srai [[ASHR:r[0-7]]], r1, 8
@@ -146,7 +146,7 @@ define i32 @constant_ashr_19(i32 %value) minsize {
 
 define i32 @native_mul(i32 %left, i32 %right) {
 ; CHECK-LABEL: native_mul:
-; CHECK:       jalr s7, r0
+; CHECK:       jalr s3, r0
 ; CHECK:       .long call_target(__mulsi3)
 ; FULL-LABEL:  native_mul:
 ; FULL:        mul r1, r1, r2
@@ -180,7 +180,7 @@ define void @large_call_frame() {
 ; CHECK:       ldi [[ZERO:r[0-6]]], 0
 ; CHECK:       st [[ZERO]], [r7 + 124]
 ; CHECK:       ldpc r0, {{.Ltmp[0-9]+}}
-; CHECK-NEXT:  jalr s7, r0
+; CHECK-NEXT:  jalr s3, r0
   call void @wide_callee(i1024 0)
   ret void
 }

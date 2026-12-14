@@ -13,11 +13,11 @@
 
 target triple = "riscc-none-elf"
 
-; No ordinary call needs a distinct private link here. Inherit S7 all the
-; way down the chain instead of copying it to S3 at the public tail entry.
+; No ordinary call needs a distinct private link here. Inherit S3 all the
+; way down the chain instead of copying it to S7 at the public tail entry.
 define internal i16 @tail_leaf(i16 %x) {
 ; ASM-LABEL: tail_leaf:
-; ASM: ret s7
+; ASM: ret s3
 ; POLICY: define internal i16 @tail_leaf(i16 %x) #[[PUBLIC:[0-9]+]]
   %r = add i16 %x, 1
   ret i16 %r
@@ -44,8 +44,8 @@ define i16 @public_tail(i16 %x) {
   ret i16 %r
 }
 
-; A normal private call still selects S3. Its tail-only descendants inherit
-; S3, not S7, even if they also have public tail-call users.
+; A normal private call still selects S7. Its tail-only descendants inherit
+; S7, not S3, even if they also have public tail-call users.
 define internal i16 @private_leaf(i16 %x) {
 ; POLICY: define internal i16 @private_leaf(i16 %x) #[[PRIVATE:[0-9]+]]
   ret i16 %x
@@ -101,7 +101,7 @@ define internal i16 @address_taken(i16 %x) {
 ; A naked assembly body implements the public ABI itself, even when local.
 define internal void @naked_entry() naked {
 ; POLICY: define internal void @naked_entry() #[[NAKED:[0-9]+]]
-  call void asm sideeffect "ret s7", ""()
+  call void asm sideeffect "ret s3", ""()
   unreachable
 }
 define void @call_naked() {
@@ -109,6 +109,6 @@ define void @call_naked() {
   ret void
 }
 
-; POLICY: attributes #[[PUBLIC]] = { "riscc-link-register"="s7"
-; POLICY: attributes #[[PRIVATE]] = { "riscc-link-register"="s3"
-; POLICY: attributes #[[NAKED]] = { naked "riscc-link-register"="s7"
+; POLICY: attributes #[[PUBLIC]] = { "riscc-link-register"="s3"
+; POLICY: attributes #[[PRIVATE]] = { "riscc-link-register"="s7"
+; POLICY: attributes #[[NAKED]] = { naked "riscc-link-register"="s3"

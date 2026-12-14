@@ -17,7 +17,7 @@
 # CHECK:       bb.1:
 # CHECK:       liveins: {{.*}}$r2
 # CHECK-NOT:   MOV{{(32)?}}
-# CHECK:       RETS implicit $s7, implicit {{(killed )?}}$r2, implicit {{(killed )?}}$r1
+# CHECK:       RETS implicit $s3, implicit {{(killed )?}}$r2, implicit {{(killed )?}}$r1
 
 # CHECK-LABEL: name: duplicate_cmpi_edge
 # CHECK:       bb.0:
@@ -95,15 +95,15 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r3, $s7
+    liveins: $r1, $r3, $s3
     successors: %bb.1
     $r2 = MOV32 $r1
     ST32 killed $r2, $r3, 0 :: (store (s32))
     JMP8 %bb.1
   bb.1:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r2 = MOV32 $r1
-    RETS implicit $s7, implicit $r2, implicit $r1
+    RETS implicit $s3, implicit $r2, implicit $r1
 ...
 ---
 name: duplicate_cmpi_edge
@@ -111,18 +111,18 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r0, $r1, $s7
+    liveins: $r0, $r1, $s3
     successors: %bb.1
     CMPI32 $r1, 7, implicit-def $r0
     JMP8 %bb.1
   bb.1:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     successors: %bb.2
     CMPI32 $r1, 7, implicit-def $r0
     BNEZ %bb.2, implicit killed $r0
   bb.2:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: duplicate_ldi
@@ -130,10 +130,10 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDI32 7
     $r1 = LDI32 7
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: duplicate_addi
@@ -141,13 +141,13 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r2 = MOV32 $r1
     $r3 = MOV32 $r1
     $r2 = ADDI32 $r2, 5
     $r3 = ADDI32 $r3, 5
     $r2 = MOV32 $r3
-    RETS implicit $s7, implicit $r2, implicit $r3
+    RETS implicit $s3, implicit $r2, implicit $r3
 ...
 ---
 name: transfer_roundtrip
@@ -155,11 +155,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s2, $s7
+    liveins: $r1, $s2, $s3
     $s2 = MTS $r1
     $r2 = MFS $s2
     $s2 = MTS $r2
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: source_clobber
@@ -167,11 +167,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $s2 = MTS $r1
     $r1 = ADDI32 $r1, 1
     $s2 = MTS $r1
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: call_clobber
@@ -179,11 +179,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $s2, $s7
+    liveins: $r2, $s2, $s3
     $r1 = MFS $s2
-    CALL32 $r2, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL32 $r2, csr_riscc, implicit-def $s3, implicit-def $r0
     $r1 = MFS $s2
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: multi_pred_join
@@ -191,23 +191,23 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r0, $r1, $s7
+    liveins: $r0, $r1, $s3
     successors: %bb.1, %bb.2
     BNEZ %bb.2, implicit $r0
   bb.1:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     successors: %bb.3
     $s2 = MTS $r1
     JMP8 %bb.3
   bb.2:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     successors: %bb.3
     $s2 = MTS $r1
     JMP8 %bb.3
   bb.3:
-    liveins: $r1, $s2, $s7
+    liveins: $r1, $s2, $s3
     $s2 = MTS $r1
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: loop_carried
@@ -215,18 +215,18 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r0, $r1, $s7
+    liveins: $r0, $r1, $s3
     successors: %bb.1
     $s2 = MTS $r1
     JMP8 %bb.1
   bb.1:
-    liveins: $r0, $r1, $s2, $s7
+    liveins: $r0, $r1, $s2, $s3
     successors: %bb.1, %bb.2
     $s2 = MTS $r1
     BNEZ %bb.1, implicit $r0
   bb.2:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: reserved_s_reads
@@ -234,12 +234,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $s0, $s1, $s7
+    liveins: $s0, $s1, $s3
     $r1 = MFS $s0
     $r2 = MFS $s1
     $r1 = MFS $s0
     $r2 = MFS $s1
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: frame_boundary
@@ -247,10 +247,10 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $s2 = frame-setup MTS $r1
     $s2 = frame-setup MTS $r1
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: stack_pointer_writes
@@ -258,8 +258,8 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r7, $s7
+    liveins: $r7, $s3
     $r7 = ADDI32 $r7, 0
     $r7 = ADDI32 $r7, 0
-    RETS implicit $s7
+    RETS implicit $s3
 ...

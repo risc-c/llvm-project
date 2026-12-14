@@ -10,7 +10,7 @@
 ; CHECK: addi r1, -127
 ; CHECK-NEXT: andi r1, 255
 ; CHECK-NEXT: addi r1, -128
-; CHECK-NEXT: ret s7
+; CHECK-NEXT: ret s3
 define i32 @increment(i32 %x) {
  %sum = add i32 %x, 1
  %byte = trunc i32 %sum to i8
@@ -22,7 +22,7 @@ define i32 @increment(i32 %x) {
 ; CHECK: addi r1, 127
 ; CHECK-NEXT: andi r1, 255
 ; CHECK-NEXT: addi r1, -128
-; CHECK-NEXT: ret s7
+; CHECK-NEXT: ret s3
 define i32 @decrement(i32 %x) {
  %sum = add i32 %x, -1
  %byte = trunc i32 %sum to i8
@@ -34,7 +34,7 @@ define i32 @decrement(i32 %x) {
 ; CHECK: addi r1, -1
 ; CHECK-NEXT: andi r1, 255
 ; CHECK-NEXT: addi r1, -128
-; CHECK-NEXT: ret s7
+; CHECK-NEXT: ret s3
 define i32 @add127(i32 %x) {
  %sum = add i32 %x, 127
  %byte = trunc i32 %sum to i8
@@ -46,7 +46,7 @@ define i32 @add127(i32 %x) {
 ; CHECK-NOT: addi
 ; CHECK: andi r1, 255
 ; CHECK-NEXT: addi r1, -128
-; CHECK-NEXT: ret s7
+; CHECK-NEXT: ret s3
 define i32 @subtract128(i32 %x) {
  %sum = add i32 %x, -128
  %byte = trunc i32 %sum to i8
@@ -58,7 +58,7 @@ define i32 @subtract128(i32 %x) {
 ; CHECK: addi r1, 1
 ; CHECK-NEXT: andi r1, 255
 ; CHECK-NEXT: addi r1, -128
-; CHECK-NEXT: ret s7
+; CHECK-NEXT: ret s3
 define i32 @subtract127(i32 %x) {
  %sum = add i32 %x, -127
  %byte = trunc i32 %sum to i8
@@ -72,7 +72,7 @@ define i32 @subtract127(i32 %x) {
 ; CHECK: andi r1, 255
 ; CHECK-NEXT: xori r1, 128
 ; CHECK-NEXT: addi r1, -128
-; CHECK: ret s7
+; CHECK: ret s3
 define i32 @shared(i32 %x, ptr %out) {
  %sum = add i32 %x, 1
  store volatile i32 %sum, ptr %out
@@ -85,7 +85,7 @@ define i32 @shared(i32 %x, ptr %out) {
 ; CHECK-LABEL: shared_after:
 ; CHECK: addi {{r[0-6]}}, 1
 ; CHECK: xori {{r[0-6]}}, 128
-; CHECK: ret s7
+; CHECK: ret s3
 define i32 @shared_after(i32 %x) {
  %sum = add i32 %x, 1
  %byte = trunc i32 %sum to i8

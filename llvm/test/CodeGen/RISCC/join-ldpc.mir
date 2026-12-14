@@ -41,17 +41,17 @@ constants:
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r1, $r4, $r5, $s7
+    liveins: $r1, $r4, $r5, $s3
     $r0 = SLT32 renamable $r4, renamable $r1
     BEQZ %bb.2, implicit killed $r0
   bb.1:
-    liveins: $r4, $r5, $s7
+    liveins: $r4, $r5, $s3
     renamable $r1 = MOV32 killed renamable $r4
   bb.2:
-    liveins: $r1, $r5, $s7
+    liveins: $r1, $r5, $s3
     renamable $r0 = LDPC %const.0 :: (load (s32) from constant-pool)
     renamable $r2 = ADD32 renamable $r5, killed renamable $r0
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 
 # The result is also an input. Keep the original literal register and
@@ -74,17 +74,17 @@ constants:
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     CMPI32 $r2, 9, implicit-def $r0
     BNEZ %bb.2, implicit killed $r0
   bb.1:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     renamable $r1 = MOV32 killed renamable $r2
   bb.2:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     renamable $r3 = LDPC %const.0 :: (load (s32) from constant-pool)
     renamable $r1 = SUB32 killed renamable $r3, killed renamable $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 
 # The fallthrough arm needs the old result register. Neither it nor R0
@@ -103,17 +103,17 @@ constants:
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     CMPI32 $r1, 7, implicit-def $r0
     BNEZ %bb.2, implicit killed $r0
   bb.1:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     renamable $r1 = MOV32 killed renamable $r2
   bb.2:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     renamable $r0 = LDPC %const.0 :: (load (s32) from constant-pool)
     renamable $r2 = XOR32 killed renamable $r1, killed renamable $r0
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 
 # Moving the literal would expose the dependency on the other input.
@@ -132,15 +132,15 @@ constants:
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     CMPI32 $r1, 7, implicit-def $r0
     BEQZ %bb.2, implicit killed $r0
   bb.1:
-    liveins: $r4, $s7
+    liveins: $r4, $s3
     renamable $r1 = LD32 killed renamable $r4, 0 :: (load (s32))
   bb.2:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     renamable $r3 = LDPC %const.0 :: (load (s32) from constant-pool)
     renamable $r2 = XOR32 killed renamable $r1, killed renamable $r3
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...

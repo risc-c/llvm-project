@@ -17,7 +17,7 @@
 # CHECK-LABEL: name: size_tail
 # CHECK:       $r2 = LDI{{(32)?}} 1
 # CHECK:       $r1 = ADD{{(32)?}} $r1, killed $r2
-# CHECK-NEXT:  RETS implicit $s7, implicit $r1
+# CHECK-NEXT:  RETS implicit $s3, implicit $r1
 # CHECK:       $r2 = LDI{{(32)?}} 2
 # CHECK-NEXT:  JMP8
 # CHECK-NOT:   ADD
@@ -25,7 +25,7 @@
 # CHECK-LABEL: name: minsize_tail
 # CHECK:       $r2 = LDI{{(32)?}} 1
 # CHECK:       $r1 = ADD{{(32)?}} $r1, killed $r2
-# CHECK-NEXT:  RETS implicit $s7, implicit $r1
+# CHECK-NEXT:  RETS implicit $s3, implicit $r1
 # CHECK:       $r2 = LDI{{(32)?}} 2
 # CHECK-NEXT:  JMP8
 # CHECK-NOT:   ADD
@@ -35,10 +35,10 @@
 # CHECK-LABEL: name: speed_tail
 # CHECK:       $r2 = LDI{{(32)?}} 1
 # CHECK-NEXT:  $r1 = ADD{{(32)?}} $r1, killed $r2
-# CHECK-NEXT:  RETS implicit $s7, implicit $r1
+# CHECK-NEXT:  RETS implicit $s3, implicit $r1
 # CHECK:       $r2 = LDI{{(32)?}} 2
 # CHECK-NEXT:  $r1 = ADD{{(32)?}} $r1, killed $r2
-# CHECK-NEXT:  RETS implicit $s7, implicit $r1
+# CHECK-NEXT:  RETS implicit $s3, implicit $r1
 
 # The generic command-line override must still take precedence.
 # OVERRIDE-LABEL: name: size_tail
@@ -66,16 +66,16 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r0, $r1, $s7
+    liveins: $r0, $r1, $s3
     BNEZ %bb.2, implicit $r0
   bb.1:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r2 = LDI{suffix} 1
     $r1 = ADD{suffix} $r1, killed $r2
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
   bb.2:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r2 = LDI{suffix} 2
     $r1 = ADD{suffix} $r1, killed $r2
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...''')

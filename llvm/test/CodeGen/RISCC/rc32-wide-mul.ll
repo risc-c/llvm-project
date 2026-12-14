@@ -16,7 +16,7 @@ define i1 @overflow(i32 %a, i32 %b) {
 ; CHECK:       mul
 ; CHECK:       mul
 ; CHECK-NOT:   jalr
-; CHECK:       ret s7
+; CHECK:       ret s3
   %result = call { i32, i1 } @llvm.umul.with.overflow.i32(i32 %a, i32 %b)
   %overflow = extractvalue { i32, i1 } %result, 1
   ret i1 %overflow
@@ -35,7 +35,7 @@ define i64 @small_wide_product(i64 %a) optsize {
 ; CHECK-LABEL: small_wide_product:
 ; CHECK-NOT:   __muldi3
 ; CHECK:       add
-; CHECK:       ret s7
+; CHECK:       ret s3
   %product = mul i64 %a, 5
   ret i64 %product
 }

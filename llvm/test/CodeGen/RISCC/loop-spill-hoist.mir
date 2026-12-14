@@ -11,16 +11,16 @@
 # The saved R1 slot may itself be promoted by the ordinary S-register pass.
 # CHECK-LABEL: name: hoist_invariant
 # CHECK:       bb.0.entry:
-# CHECK:       {{(ST(32)?( killed)? \$r1, %stack\.[1-9]|\$s[2-6] = MTS( killed)? \$r1)}}
-# CHECK:       {{(LD(32)?( killed)? \$r1, %stack\.0|\$r1 = MFS \$s[2-6])}}
+# CHECK:       {{(ST(32)?( killed)? \$r1, %stack\.[1-9]|\$s[24-7] = MTS( killed)? \$r1)}}
+# CHECK:       {{(LD(32)?( killed)? \$r1, %stack\.0|\$r1 = MFS \$s[24-7])}}
 # CHECK:       bb.1.loop:
 # CHECK-NOT:   LD{{(32)?}} {{.*}}%stack.0
 # CHECK:       $r3 = ADD{{(32)?}} {{(killed )?}}$r1, $r4
 # CHECK:       $r3 = ADD{{(32)?}} {{(killed )?}}$r1, $r4
 # CHECK:       $r3 = ADD{{(32)?}} {{(killed )?}}$r1, $r4
 # CHECK:       bb.2.exit:
-# CHECK:       {{(LD(32)?( killed)? \$r1, %stack\.[1-9]|\$r1 = MFS \$s[2-6])}}
-# CHECK:       RETS implicit $s7, implicit {{(killed )?}}$r1
+# CHECK:       {{(LD(32)?( killed)? \$r1, %stack\.[1-9]|\$r1 = MFS \$s[24-7])}}
+# CHECK:       RETS implicit $s3, implicit {{(killed )?}}$r1
 
 # A reload destination that is live into the exit needs an explicit copy from
 # the borrowed invariant value before the borrowed register is restored.
@@ -30,8 +30,8 @@
 # CHECK:       $r3 = ADD{{(32)?}} {{(killed )?}}$r1, $r4
 # CHECK:       bb.2.exit:
 # CHECK:       $r2 = COPY {{(killed )?}}$r1
-# CHECK:       {{(LD(32)?( killed)? \$r1, %stack\.[1-9]|\$r1 = MFS \$s[2-6])}}
-# CHECK:       RETS implicit $s7, implicit {{(killed )?}}$r1, implicit {{(killed )?}}$r2
+# CHECK:       {{(LD(32)?( killed)? \$r1, %stack\.[1-9]|\$r1 = MFS \$s[24-7])}}
+# CHECK:       RETS implicit $s3, implicit {{(killed )?}}$r1, implicit {{(killed )?}}$r2
 
 # A donor used in the loop cannot be borrowed.  The spill may still be
 # promoted to an S register, but arithmetic must keep its reload destination.
@@ -198,7 +198,7 @@ body: |
     JMP8 %bb.2.exit
   bb.2.exit:
     liveins: $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: hoist_reload_liveout
@@ -227,7 +227,7 @@ body: |
     JMP8 %bb.2.exit
   bb.2.exit:
     liveins: $r1, $r2
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: donor_used
@@ -253,7 +253,7 @@ body: |
     JMP8 %bb.2.exit
   bb.2.exit:
     liveins: $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: no_dedicated_exit
@@ -281,7 +281,7 @@ body: |
     JMP8 %bb.3.exit
   bb.3.exit:
     liveins: $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: modified_spill
@@ -307,7 +307,7 @@ body: |
     JMP8 %bb.2.exit
   bb.2.exit:
     liveins: $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: tied_use
@@ -332,7 +332,7 @@ body: |
     JMP8 %bb.2.exit
   bb.2.exit:
     liveins: $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: implicit_branch_use
@@ -356,7 +356,7 @@ body: |
     JMP8 %bb.2.exit
   bb.2.exit:
     liveins: $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: call_in_loop
@@ -376,14 +376,14 @@ body: |
   bb.1.loop:
     liveins: $r0, $r1, $r4, $r5
     successors: %bb.1.loop(0x7f000000), %bb.2.exit(0x01000000)
-    CALL $r5, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL $r5, csr_riscc, implicit-def $s3, implicit-def $r0
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r3 = ADD $r2, $r4
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
     liveins: $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: optsize_loop
@@ -408,7 +408,7 @@ body: |
     JMP8 %bb.2.exit
   bb.2.exit:
     liveins: $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: cold_backedge
@@ -433,7 +433,7 @@ body: |
     JMP8 %bb.2.exit
   bb.2.exit:
     liveins: $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: escaped_spill
@@ -460,7 +460,7 @@ body: |
     JMP8 %bb.2.exit
   bb.2.exit:
     liveins: $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: reload_dst_livein
@@ -485,5 +485,5 @@ body: |
     JMP8 %bb.2.exit
   bb.2.exit:
     liveins: $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...

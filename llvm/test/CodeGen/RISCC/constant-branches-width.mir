@@ -4,7 +4,7 @@
 # RUN: sed 's/LDI16 32768/LDPC %const.0 :: (load (s32) from constant-pool)/' %s | llc -x mir -mtriple=riscc \
 # RUN:   -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s \
 # RUN:   --check-prefix=RC32
-# RUN: sed -e 's/RETS implicit \$s7/RET_NANO $r6/g' -e 's/\$s7/\$r6/g' %s | llc -x mir -mtriple=riscc -mcpu=nano \
+# RUN: sed -e 's/RETS implicit \$s3/RET_NANO $r6/g' -e 's/\$s3/\$r6/g' %s | llc -x mir -mtriple=riscc -mcpu=nano \
 # RUN:   -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=RC16
 #
 # Bit 15 is the sign bit only on RC16. RC32 literal-pool values are interpreted
@@ -37,15 +37,15 @@ constants:
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $s7
+    liveins: $s3
     $r0 = LDI16 32768
     BLTZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: undefined_condition
@@ -55,13 +55,13 @@ constants:
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $s7
+    liveins: $s3
     $r0 = LDI16 32768
     BLTZ %bb.2, implicit undef $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...

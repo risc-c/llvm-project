@@ -111,12 +111,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r5, $s7
+    liveins: $r1, $r5, $s3
     renamable $r3 = LD $r5, 0 :: (volatile load (s16))
     renamable $r2 = LD $r5, 4 :: (volatile load (s16))
     renamable $r4 = MOV $r1
     $r1 = MOV renamable $r3
-    RETS implicit $s7, implicit $r1, implicit $r2, implicit $r4
+    RETS implicit $s3, implicit $r1, implicit $r2, implicit $r4
 ...
 ---
 name: saved_address
@@ -124,11 +124,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     renamable $r3 = LD $r4, 0
     renamable $r4 = MOV $r1
     $r1 = MOV renamable $r3
-    RETS implicit $s7, implicit $r1, implicit $r4
+    RETS implicit $s3, implicit $r1, implicit $r4
 ...
 ---
 name: loaded_value_live
@@ -136,11 +136,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r5, $s7
+    liveins: $r1, $r5, $s3
     renamable $r3 = LD $r5, 0
     renamable $r4 = MOV $r1
     $r1 = MOV renamable $r3
-    RETS implicit $s7, implicit $r1, implicit $r3, implicit $r4
+    RETS implicit $s3, implicit $r1, implicit $r3, implicit $r4
 ...
 ---
 name: overwritten_source
@@ -148,11 +148,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     renamable $r3 = MOV renamable $r1
     renamable $r1 = LD renamable $r4, 0 :: (load (s16))
     renamable $r2 = MOV renamable $r3
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: temporary_live
@@ -160,11 +160,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     renamable $r3 = MOV renamable $r1
     renamable $r1 = LD renamable $r4, 0 :: (load (s16))
     renamable $r2 = MOV renamable $r3
-    RETS implicit $s7, implicit $r1, implicit $r2, implicit $r3
+    RETS implicit $s3, implicit $r1, implicit $r2, implicit $r3
 ...
 ---
 name: destination_read
@@ -172,12 +172,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $r4, $s7
+    liveins: $r1, $r2, $r4, $s3
     renamable $r3 = MOV renamable $r1
     ST renamable $r2, renamable $r4, 0 :: (store (s16))
     renamable $r1 = LD renamable $r4, 0 :: (load (s16))
     renamable $r2 = MOV renamable $r3
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: destination_written
@@ -185,12 +185,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     renamable $r3 = MOV renamable $r1
     renamable $r2 = LD renamable $r1, 0 :: (load (s16))
     renamable $r1 = LD renamable $r4, 0 :: (load (s16))
     renamable $r2 = MOV renamable $r3
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: temporary_read
@@ -198,12 +198,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     renamable $r3 = MOV renamable $r1
     renamable $r1 = LD renamable $r4, 0 :: (load (s16))
     ST renamable $r3, renamable $r4, 0 :: (store (s16))
     renamable $r2 = MOV renamable $r3
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: call_barrier
@@ -211,12 +211,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     renamable $r3 = MOV renamable $r1
     renamable $r1 = LD renamable $r4, 0 :: (load (s16))
-    CALL renamable $r4, implicit-def $s7
+    CALL renamable $r4, implicit-def $s3
     renamable $r2 = MOV renamable $r3
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: frame_barrier
@@ -224,11 +224,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     renamable $r3 = frame-setup MOV renamable $r1
     renamable $r1 = LD renamable $r4, 0 :: (load (s16))
     renamable $r2 = MOV renamable $r3
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: ordered_memory
@@ -236,11 +236,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     renamable $r3 = MOV renamable $r1
     renamable $r1 = LD renamable $r4, 0 :: (volatile load (s16))
     renamable $r2 = MOV renamable $r3
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: stack_pointer
@@ -248,11 +248,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     renamable $r3 = MOV renamable $r1
     renamable $r1 = LD renamable $r4, 0 :: (load (s16))
     $r7 = MOV renamable $r3
-    RETS implicit $s7, implicit $r1, implicit $r7
+    RETS implicit $s3, implicit $r1, implicit $r7
 ...
 ---
 name: cfi_barrier
@@ -260,12 +260,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     renamable $r3 = MOV renamable $r1
     CFI_INSTRUCTION remember_state
     renamable $r1 = LD renamable $r4, 0 :: (load (s16))
     renamable $r2 = MOV renamable $r3
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: speed_optimized
@@ -273,11 +273,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     renamable $r3 = MOV renamable $r1
     renamable $r1 = LD renamable $r4, 0 :: (load (s16))
     renamable $r2 = MOV renamable $r3
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: extra_intervening_use
@@ -285,11 +285,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $r3, $r4, $r5, $s7
+    liveins: $r1, $r2, $r3, $r4, $r5, $s3
     renamable $r3 = MOV renamable $r1
     renamable $r4 = ADD renamable $r3, renamable $r2
     renamable $r5 = MOV renamable $r3
-    RETS implicit $s7, implicit $r4, implicit $r5
+    RETS implicit $s3, implicit $r4, implicit $r5
 ...
 ---
 name: nonrenamable_copy
@@ -297,10 +297,10 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r3 = MOV $r1
     renamable $r2 = MOV renamable $r3
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: abi_fixed_copy
@@ -308,12 +308,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r0, $r1, $r3, $r4, $s7
+    liveins: $r0, $r1, $r3, $r4, $s3
     renamable $r3 = MOV $r1
     $r1 = LDH renamable $r0 :: (load (s16))
     $r2 = MOV renamable $r3
-    CALL renamable $r4, implicit-def $s7
-    RETS implicit $s7, implicit $r1, implicit $r2
+    CALL renamable $r4, implicit-def $s3
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 # CHECK-LABEL: name: extra_intervening_use
 # CHECK:       {{(renamable )?}}$r5 = MOV{{(32)?}} {{(killed )?}}{{(renamable )?}}$r1

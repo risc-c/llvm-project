@@ -17,21 +17,21 @@ define internal i32 @leaf(i32 %value) noinline {
   ret i32 %result
 }
 
-; The direct private target keeps its S3 link convention through IPRA. The
-; caller's S7 remains untouched, while R0 and S0 remain clobbered because
+; The direct private target keeps its S7 link convention through IPRA. The
+; caller's S3 remains untouched, while R0 and S0 remain clobbered because
 ; late call and branch expansion can use them.
 define i32 @known(i32 %value, i32 %keep) {
 ; IPRA-LABEL: # Machine code for function known:
-; IPRA: LINK_S3_CALL32_LITERAL @leaf, <regmask $r2 $r3 $r4 $r5 $r6 $r7 $s1 $s2 $s3 $s4 $s5 $s6 $s7>
+; IPRA: LINK_S7_CALL32_LITERAL @leaf, <regmask $r2 $r3 $r4 $r5 $r6 $r7 $s1 $s2 $s3 $s4 $s5 $s6 $s7>
 ; ASM-LABEL: known:
 ; ASM-NOT:   addi r7,
 ; ASM-NOT:   st
 ; ASM-NOT:   mfs
 ; ASM-NOT:   mts
 ; ASM:       ldpc r0,
-; ASM-NEXT:  jalr s3, r0
+; ASM-NEXT:  jalr s7, r0
 ; ASM:       add r1, r1, r2
-; ASM:       ret s7
+; ASM:       ret s3
 ; ASM:       .long call_target(leaf)
   %result = call i32 @leaf(i32 %value)
   %sum = add i32 %result, %keep
@@ -46,7 +46,7 @@ define i32 @opaque(i32 %value, i32 %keep) {
 ; ASM-LABEL: opaque:
 ; ASM:       st [[SAVED:r[456]]],
 ; ASM:       mov [[SAVED]], r2
-; ASM:       jalr s7, r0
+; ASM:       jalr s3, r0
 ; ASM:       add r1, r1, [[SAVED]]
 ; ASM:       ld [[SAVED]],
 ; ASM:       jalr s0, r0
@@ -58,10 +58,10 @@ define i32 @opaque(i32 %value, i32 %keep) {
 ; Tail calls also retain their direct target until final literal placement.
 define i32 @tail(i32 %value) {
 ; IPRA-LABEL: # Machine code for function tail:
-; IPRA: LINK_S3_TAIL32_LITERAL @leaf, <regmask $r2 $r3 $r4 $r5 $r6 $r7 $s1 $s2 $s3 $s4 $s5 $s6 $s7>
+; IPRA: LINK_S7_TAIL32_LITERAL @leaf, <regmask $r2 $r3 $r4 $r5 $r6 $r7 $s1 $s2 $s3 $s4 $s5 $s6 $s7>
 ; ASM-LABEL: tail:
-; ASM:       mfs r0, s7
-; ASM-NEXT:  mts s3, r0
+; ASM:       mfs r0, s3
+; ASM-NEXT:  mts s7, r0
 ; ASM:       ldpc r0,
 ; ASM-NEXT:  jalr s0, r0
 ; ASM-NOT:   ret
@@ -78,7 +78,7 @@ define void @call_forever() noreturn {
 ; ASM-NOT:   mfs
 ; ASM-NOT:   mts
 ; ASM-NOT:   st
-; ASM:       jalr s7, r0
+; ASM:       jalr s3, r0
 entry:
   br label %loop
 loop:

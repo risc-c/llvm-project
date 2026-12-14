@@ -11,7 +11,7 @@ define i32 @decrement_word(i32 %value) {
 ; CHECK-NOT:   ldpc
 ; CHECK:       addi r1, -1
 ; CHECK-NOT:   ldpc
-; CHECK:       ret s7
+; CHECK:       ret s3
   %next = add i32 %value, -1
   ret i32 %next
 }
@@ -26,7 +26,7 @@ define i32 @word_neighbors(ptr %base, i32 %index, i32 %value) {
 ; CHECK-DAG:   st r3, {{\[}}[[BASE]] + 0{{\]}}
 ; CHECK-DAG:   ld [[RIGHT:r[0-7]]], {{\[}}[[BASE]] + 4{{\]}}
 ; CHECK:       add {{r[0-7]}}, [[LEFT]], [[RIGHT]]
-; CHECK:       ret s7
+; CHECK:       ret s3
   %at = getelementptr i32, ptr %base, i32 %index
   %left = getelementptr i32, ptr %at, i32 -1
   %right = getelementptr i32, ptr %at, i32 1
@@ -44,7 +44,7 @@ define i32 @select_eq_small(i32 %value, i32 %when_true, i32 %when_false) {
 ; CHECK:       cmpi r1, 7
 ; CHECK-NOT:   ldpc
 ; CHECK-NOT:   ldi {{r[0-7]}}, 7
-; CHECK:       ret s7
+; CHECK:       ret s3
   %equal = icmp eq i32 %value, 7
   %result = select i1 %equal, i32 %when_true, i32 %when_false
   ret i32 %result
@@ -67,7 +67,7 @@ return:
 }
 ; CHECK-LABEL: direct_tail_shared_return:
 ; CHECK:       bnez [[CALL:.LBB[0-9_]+]]
-; CHECK:       ret s7
+; CHECK:       ret s3
 ; CHECK:       [[CALL]]:
 ; CHECK:       {{(jall s0, callee|jalr s0, r0)}}
 ; CHECK-NEXT:  .Lfunc_end
@@ -102,7 +102,7 @@ exit:
 ; CHECK:       cmpi [[BYTE]], 10
 ; CHECK-NEXT:  bgez
 ; CHECK-NOT:   andi
-; CHECK:       jalr s7,
+; CHECK:       jalr s3,
 ; CHECK-NOT:   andi
 ; CHECK:       addi {{r[0-7]}}, 1
 ; CHECK:       jmp8 [[LOOP]]

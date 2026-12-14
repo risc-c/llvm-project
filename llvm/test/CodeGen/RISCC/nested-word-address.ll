@@ -23,7 +23,7 @@ entry:
 ; CHECK:       ldi16 [[GLOBAL:r[0-7]]], table
 ; CHECK:       add [[ADDRESS:r[0-7]]], r1, [[GLOBAL]]
 ; CHECK:       ld r1, {{\[}}[[ADDRESS]] + 2{{\]}}
-; CHECK:       ret s7
+; CHECK:       ret s3
 
 define void @nested_global_store(ptr %base, i16 %value) {
 entry:
@@ -39,4 +39,4 @@ entry:
 ; CHECK:       ldi16 [[GLOBAL:r[0-7]]], table
 ; CHECK:       add [[ADDRESS:r[0-7]]], r1, [[GLOBAL]]
 ; CHECK:       st r2, {{\[}}[[ADDRESS]] + 2{{\]}}
-; CHECK:       ret s7
+; CHECK:       ret s3

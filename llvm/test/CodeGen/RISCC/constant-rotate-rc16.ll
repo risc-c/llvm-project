@@ -12,7 +12,7 @@ define i16 @left_two(i16 %x)  {
 ; CHECK-LABEL: left_two:
 ; CHECK: fsl1 r1, r1
 ; CHECK-NEXT: fsl1 r1, r1
-; CHECK-NEXT: ret s7
+; CHECK-NEXT: ret s3
   %r = call i16 @llvm.fshl.i16(i16 %x, i16 %x, i16 2)
   ret i16 %r
 }
@@ -22,7 +22,7 @@ define i16 @right_three(i16 %x)  {
 ; CHECK: fsr1 r1, r1
 ; CHECK-NEXT: fsr1 r1, r1
 ; CHECK-NEXT: fsr1 r1, r1
-; CHECK-NEXT: ret s7
+; CHECK-NEXT: ret s3
   %r = call i16 @llvm.fshr.i16(i16 %x, i16 %x, i16 3)
   ret i16 %r
 }
@@ -31,7 +31,7 @@ define i16 @left_inverse_two_size(i16 %x) optsize {
 ; CHECK-LABEL: left_inverse_two_size:
 ; CHECK: fsr1 r1, r1
 ; CHECK-NEXT: fsr1 r1, r1
-; CHECK-NEXT: ret s7
+; CHECK-NEXT: ret s3
   %r = call i16 @llvm.fshl.i16(i16 %x, i16 %x, i16 14)
   ret i16 %r
 }
@@ -41,7 +41,7 @@ define i16 @right_inverse_three_min(i16 %x) minsize optsize {
 ; CHECK: fsl1 r1, r1
 ; CHECK-NEXT: fsl1 r1, r1
 ; CHECK-NEXT: fsl1 r1, r1
-; CHECK-NEXT: ret s7
+; CHECK-NEXT: ret s3
   %r = call i16 @llvm.fshr.i16(i16 %x, i16 %x, i16 13)
   ret i16 %r
 }
@@ -52,7 +52,7 @@ define i16 @funnel_two(i16 %x, i16 %y) {
 ; CHECK: fsl1
 ; CHECK: {{slli|add}}
 ; CHECK: fsl1
-; CHECK: ret s7
+; CHECK: ret s3
   %r = call i16 @llvm.fshl.i16(i16 %x, i16 %y, i16 2)
   ret i16 %r
 }
@@ -63,7 +63,7 @@ define i16 @rotate_shared_input(i16 %x) {
 ; FULL-NOT: fsr1
 ; FULL: srli
 ; FULL: or
-; FULL: ret s7
+; FULL: ret s3
   %r = call i16 @llvm.fshr.i16(i16 %x, i16 %x, i16 4)
   %result = xor i16 %r, %x
   ret i16 %result

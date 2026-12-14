@@ -90,11 +90,11 @@ define i16 @framed_tail(i16 %x) {
 
 define i16 @call_then_tail(i16 %x) {
 ; CHECK-LABEL: call_then_tail:
-; FULL:        jall s7, callee
-; FULL:        mts s7,
+; FULL:        jall s3, callee
+; FULL:        mts s3,
 ; FULL:        jall s0, callee
-; MIN:         jalr s7,
-; MIN:         mts s7,
+; MIN:         jalr s3,
+; MIN:         mts s3,
 ; MIN:         jalr s0,
 ; NANO:        jalr r6,
 ; NANO:        ld r6,
@@ -136,8 +136,8 @@ define i16 @forward_stack_tail(i16 %a, i16 %b, i16 %c, i16 %d, i16 %e) {
 define i16 @reject_indirect_four_args(
     ptr %callee_ptr, i16 %a, i16 %b, i16 %c, i16 %d) {
 ; CHECK-LABEL: reject_indirect_four_args:
-; FULL:        jalr s7, r{{[0-6]}}
-; MIN:         jalr s7, r{{[0-6]}}
+; FULL:        jalr s3, r{{[0-6]}}
+; MIN:         jalr s3, r{{[0-6]}}
 ; NANO:        jalr r6, r{{[0-6]}}
 ; SYS:         jalr s0, r0
 ; MIN:         jalr s0, r0
@@ -161,8 +161,8 @@ define void @discard_return(i16 %x) {
 ; use r3 across the epilogue and must remain an ordinary call.
 define i16 @reject_indirect_three_args(ptr %fn, i16 %a, i16 %b, i16 %c) {
 ; CHECK-LABEL: reject_indirect_three_args:
-; FULL: jalr s7,
-; MIN: jalr s7,
+; FULL: jalr s3,
+; MIN: jalr s3,
 ; NANO: jalr r6,
   %r = tail call i16 %fn(i16 %a, i16 %b, i16 %c)
   ret i16 %r

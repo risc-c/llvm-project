@@ -13,14 +13,14 @@
 ...
 
 # RUN: sed 's/renamable \$r0 = LDX/$r0 = LDX/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
-# RUN: sed 's/liveins: $r0, $r1, $s3/liveins: $r0, $r1, $r2, $r3, $r4, $r5, $r6, $s3/; s/implicit $s5, implicit $r0/implicit $s5, implicit $r2, implicit $r3, implicit $r4, implicit $r5, implicit $r6, implicit $r0/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/liveins: $r0, $r1, $s7/liveins: $r0, $r1, $r2, $r3, $r4, $r5, $r6, $s7/; s/implicit $s5, implicit $r0/implicit $s5, implicit $r2, implicit $r3, implicit $r4, implicit $r5, implicit $r6, implicit $r0/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
 
 # Keep the MFS result live through the return so anti-dependency breaking
 # cannot rename it instead of the indexed load. A fixed load result or a
 # lack of scratch registers must leave the transfer before the overwrite.
 # CHECK-LABEL: name: overwritten
 # CHECK:      [[TMP:\$r[2-6]]] = LDX{{(32)?}} {{.*}}$r0, {{.*}}$r1
-# CHECK-NEXT: $r0 = MFS {{.*}}$s3
+# CHECK-NEXT: $r0 = MFS {{.*}}$s7
 # CHECK-NEXT: $r1 = SRLI{{(32)?}} {{.*}}$r0, 3
 # CHECK-NEXT: $r1 = LDB{{(32)?}} {{.*}}$r1
 # CHECK-NEXT: $s5 = MTS {{.*}}[[TMP]]
@@ -28,21 +28,21 @@
 # KEEP-LABEL: name: overwritten
 # KEEP:       $r0 = LDX
 # KEEP-NEXT:  $s5 = MTS {{.*}}$r0
-# KEEP-NEXT:  $r0 = MFS {{.*}}$s3
+# KEEP-NEXT:  $r0 = MFS {{.*}}$s7
 ---
 name: overwritten
 tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r0, $r1, $s3, $s7
+    liveins: $r0, $r1, $s7, $s3
     renamable $r0 = LDX killed renamable $r0, killed renamable $r1 :: (load (s16))
     $s5 = MTS killed $r0
-    $r0 = MFS $s3
+    $r0 = MFS $s7
     renamable $r1 = SRLI renamable $r0, 3
     renamable $r1 = LDB killed renamable $r1 :: (load (s8))
     renamable $r1 = AND killed renamable $r1, $r0
-    RETS implicit $s7, implicit $s5, implicit $r0, implicit $r1
+    RETS implicit $s3, implicit $s5, implicit $r0, implicit $r1
 ...
 
 # The next load can itself overwrite the transfer source. Its destination
@@ -58,12 +58,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     renamable $r0 = LD $r1, 0 :: (load (s16))
     $s4 = MTS killed $r0
     renamable $r0 = LDB $r1 :: (load (s8))
     renamable $r1 = XOR $r1, $r0
-    RETS implicit $s7, implicit $s4, implicit $r0, implicit $r1
+    RETS implicit $s3, implicit $s4, implicit $r0, implicit $r1
 ...
 
 # Without an immediate use of the second load, don't spend a temporary.
@@ -78,13 +78,13 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     renamable $r0 = LD $r1, 0 :: (load (s16))
     $s4 = MTS killed $r0
     renamable $r0 = LDB $r1 :: (load (s8))
   bb.1:
-    liveins: $r0, $s4, $s7
-    RETS implicit $s7, implicit $s4, implicit $r0
+    liveins: $r0, $s4, $s3
+    RETS implicit $s3, implicit $s4, implicit $r0
 ...
 
 # Distinct destinations need no temporary.
@@ -99,12 +99,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $r4, $s7
+    liveins: $r2, $r4, $s3
     renamable $r3 = LD $r2, 0 :: (load (s16))
     $s2 = MTS killed $r3
     renamable $r1 = LD $r4, 4 :: (load (s16))
     renamable $r1 = XOR killed renamable $r1, $r4
-    RETS implicit $s7, implicit $s2, implicit $r1
+    RETS implicit $s3, implicit $s2, implicit $r1
 ...
 
 # The second address depends on the new S value.
@@ -118,11 +118,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     renamable $r0 = LD $r2, 4 :: (load (s16))
     $s5 = MTS killed $r0
     $r0 = MFS $s5
     renamable $r1 = LD $r0, 0 :: (load (s16))
     renamable $r1 = XOR killed renamable $r1, $r0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...

@@ -69,11 +69,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r2, $r3, $r4, $r5, $r6, $s7
+    liveins: $r2, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1
     $r0 = MOV $r5
   bb.1.loop:
-    liveins: $r0, $r2, $r3, $r4, $r6, $s7
+    liveins: $r0, $r2, $r3, $r4, $r6, $s3
     successors: %bb.1(0x70000000), %bb.2(0x10000000)
     $r5 = LDB $r2 :: (load (s8))
     $r1 = LDB $r3 :: (load (s8))
@@ -84,6 +84,6 @@ body: |
     $r2 = ADDI $r2, 1
     BNEZ %bb.1, implicit $r0
   bb.2.exit:
-    liveins: $r6, $s7
-    RETS implicit $s7, implicit $r6
+    liveins: $r6, $s3
+    RETS implicit $s3, implicit $r6
 ...

@@ -47,7 +47,7 @@ name: byte_cycle
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     %0:gpr = LDB $r1 :: (load (s8))
     %1:gpr = COPY $r2
     JMP8 %bb.1
@@ -63,14 +63,14 @@ body: |
     JMP8 %bb.1
   bb.3:
     $r1 = COPY %4
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: signed_cycle
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     %0:gpr = LDBS $r1 :: (load (s8))
     %1:gpr = COPY $r2
     JMP8 %bb.1
@@ -88,14 +88,14 @@ body: |
   bb.3:
     $r1 = COPY %4
     $r2 = COPY %6
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: unknown_input
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     %0:gpr = LDB $r1 :: (load (s8))
     %1:gpr = COPY $r2
     JMP8 %bb.1
@@ -111,14 +111,14 @@ body: |
     JMP8 %bb.1
   bb.3:
     $r1 = COPY %4
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: increment_cycle
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     %0:gpr = LDB $r1 :: (load (s8))
     %1:gpr = COPY $r2
     JMP8 %bb.1
@@ -133,14 +133,14 @@ body: |
     JMP8 %bb.1
   bb.3:
     $r1 = COPY %4
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: undef_input
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     %0:gpr = LDB $r1 :: (load (s8))
     %1:gpr = COPY $r2
     JMP8 %bb.1
@@ -156,16 +156,16 @@ body: |
     JMP8 %bb.1
   bb.3:
     $r1 = COPY %4
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: unseeded_cycle
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDI 0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
   bb.1:
     %0:gpr = PHI %0, %bb.1
     %1:gpr = ANDI %0, 255

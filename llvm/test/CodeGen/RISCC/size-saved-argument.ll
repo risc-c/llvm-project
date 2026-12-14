@@ -8,7 +8,7 @@ define i16 @twice(i16 %x) optsize {
 ; CHECK-LABEL: twice:
 ; CHECK: addi r7, -2
 ; CHECK: ldi16 r2, 2345
-; CHECK: jall s7, step
+; CHECK: jall s3, step
 ; CHECK: ldi16 r2, 2345
 ; CHECK: addi r7, 2
 ; CHECK: jall s0, step
@@ -23,9 +23,9 @@ define i16 @three(i16 %x) minsize optsize {
 ; CHECK-LABEL: three:
 ; CHECK: ldi16 [[REG:r[456]]], 8765
 ; CHECK: mov r1, [[REG]]
-; CHECK: jall s7, step
+; CHECK: jall s3, step
 ; CHECK: mov r1, [[REG]]
-; CHECK: jall s7, step
+; CHECK: jall s3, step
 ; CHECK: mov r1, [[REG]]
 ; CHECK: jall s0, step
   %y = call i16 @step(i16 8765, i16 %x)

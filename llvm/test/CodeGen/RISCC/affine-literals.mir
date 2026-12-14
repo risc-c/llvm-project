@@ -69,11 +69,11 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
     ST32 $r1, $r3, 0 :: (store (s32))
     $r1 = LDPC %const.1 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: compare_destination
@@ -87,10 +87,10 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r2 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r0 = LDPC %const.1 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r0, implicit $r2
+    RETS implicit $s3, implicit $r0, implicit $r2
 ...
 ---
 name: compare_boundary
@@ -104,10 +104,10 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r2 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r0 = LDPC %const.1 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r0, implicit $r2
+    RETS implicit $s3, implicit $r0, implicit $r2
 ...
 ---
 name: wrong_destination
@@ -121,10 +121,10 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r2 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r1 = LDPC %const.1 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: compare_out_of_range
@@ -138,10 +138,10 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r2 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r0 = LDPC %const.1 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r0, implicit $r2
+    RETS implicit $s3, implicit $r0, implicit $r2
 ...
 ---
 name: call_boundary
@@ -155,11 +155,11 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r2 = LDPC %const.0 :: (load (s32) from constant-pool)
-    CALL32 $r1, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL32 $r1, csr_riscc, implicit-def $s3, implicit-def $r0
     $r0 = LDPC %const.1 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r0
+    RETS implicit $s3, implicit $r0
 ...
 ---
 name: ordered_load
@@ -173,10 +173,10 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r1 = LDPC %const.1 :: (volatile load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: frame_load
@@ -190,10 +190,10 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r1 = frame-setup LDPC %const.1 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: speed_policy
@@ -207,8 +207,8 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r2 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r0 = LDPC %const.1 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r0, implicit $r2
+    RETS implicit $s3, implicit $r0, implicit $r2
 ...

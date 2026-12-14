@@ -20,28 +20,28 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r0, $r3, $r4, $s7
+    liveins: $r0, $r3, $r4, $s3
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     $r5 = LDI -7
     $r4 = LDI 0
     $r0 = MOV $r5
     BGEZ %bb.2, implicit $r0
     JMP8 %bb.3
   bb.2:
-    liveins: $r3, $r4, $s7
+    liveins: $r3, $r4, $s3
     JMP8 %bb.3
   bb.3:
-    liveins: $r3, $r4, $s7
+    liveins: $r3, $r4, $s3
     $r0 = MOV $r4
     BNEZ %bb.5, implicit $r0
   bb.4:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.5:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 
 # A surviving use of the condition prevents deleting its definition.
@@ -57,17 +57,17 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     BNEZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
+    liveins: $s3
     $r0 = LDI 6
     BEQZ %bb.2, implicit $r0
     JMP8 %bb.3
   bb.2:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.3:
-    liveins: $r0, $s7
-    RETS implicit $s7, implicit $r0
+    liveins: $r0, $s3
+    RETS implicit $s3, implicit $r0
 ...

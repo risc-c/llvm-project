@@ -21,11 +21,11 @@ define i16 @mul_17(i16 %x) {
 ; RC16MIN-LABEL: mul_17:
 ; RC16MIN:       ldi r2, 17
 ; RC16MIN:       ldi16 r0, __mulhi3
-; RC16MIN:       jalr s7, r0
+; RC16MIN:       jalr s3, r0
 ; RC32MIN-LABEL: mul_17:
 ; RC32MIN:       ldi r2, 17
 ; RC32MIN:       ldpc r0, {{.*}}
-; RC32MIN:       jalr s7, r0
+; RC32MIN:       jalr s3, r0
   %v = mul i16 %x, 17
   ret i16 %v
 }
@@ -51,11 +51,11 @@ define i16 @mul_24(i16 %x) {
 ; RC16MIN-LABEL: mul_24:
 ; RC16MIN:       ldi r2, 24
 ; RC16MIN:       ldi16 r0, __mulhi3
-; RC16MIN:       jalr s7, r0
+; RC16MIN:       jalr s3, r0
 ; RC32MIN-LABEL: mul_24:
 ; RC32MIN:       ldi r2, 24
 ; RC32MIN:       ldpc r0, {{.*}}
-; RC32MIN:       jalr s7, r0
+; RC32MIN:       jalr s3, r0
   %v = mul i16 %x, 24
   ret i16 %v
 }
@@ -83,11 +83,11 @@ define i16 @mul_neg17(i16 %x) {
 ; RC16MIN-LABEL: mul_neg17:
 ; RC16MIN:       ldi16 r2, 65519
 ; RC16MIN:       ldi16 r0, __mulhi3
-; RC16MIN:       jalr s7, r0
+; RC16MIN:       jalr s3, r0
 ; RC32MIN-LABEL: mul_neg17:
 ; RC32MIN:       ldpc r2, {{.*}}
 ; RC32MIN:       ldpc r0, {{.*}}
-; RC32MIN:       jalr s7, r0
+; RC32MIN:       jalr s3, r0
   %v = mul i16 %x, -17
   ret i16 %v
 }
@@ -99,11 +99,11 @@ define i16 @mul_17_size(i16 %x) optsize {
 ; RC16MIN-LABEL: mul_17_size:
 ; RC16MIN:       ldi r2, 17
 ; RC16MIN:       ldi16 r0, __mulhi3
-; RC16MIN:       jalr s7, r0
+; RC16MIN:       jalr s3, r0
 ; RC32MIN-LABEL: mul_17_size:
 ; RC32MIN:       ldi r2, 17
 ; RC32MIN:       ldpc r0, {{.*}}
-; RC32MIN:       jalr s7, r0
+; RC32MIN:       jalr s3, r0
   %v = mul i16 %x, 17
   ret i16 %v
 }
@@ -115,11 +115,11 @@ define i16 @mul_24_size(i16 %x) optsize {
 ; RC16MIN-LABEL: mul_24_size:
 ; RC16MIN:       ldi r2, 24
 ; RC16MIN:       ldi16 r0, __mulhi3
-; RC16MIN:       jalr s7, r0
+; RC16MIN:       jalr s3, r0
 ; RC32MIN-LABEL: mul_24_size:
 ; RC32MIN:       ldi r2, 24
 ; RC32MIN:       ldpc r0, {{.*}}
-; RC32MIN:       jalr s7, r0
+; RC32MIN:       jalr s3, r0
   %v = mul i16 %x, 24
   ret i16 %v
 }
@@ -133,7 +133,7 @@ define i32 @mul_17_i32(i32 %x) {
 ; RC32MIN-LABEL: mul_17_i32:
 ; RC32MIN:       ldi r2, 17
 ; RC32MIN:       ldpc r0, {{.*}}
-; RC32MIN:       jalr s7, r0
+; RC32MIN:       jalr s3, r0
   %v = mul i32 %x, 17
   ret i32 %v
 }
@@ -159,7 +159,7 @@ define i32 @mul_24_i32(i32 %x) {
 ; RC32MIN-LABEL: mul_24_i32:
 ; RC32MIN:       ldi r2, 24
 ; RC32MIN:       ldpc r0, {{.*}}
-; RC32MIN:       jalr s7, r0
+; RC32MIN:       jalr s3, r0
   %v = mul i32 %x, 24
   ret i32 %v
 }
@@ -184,7 +184,7 @@ define i32 @mul_neg17_i32(i32 %x) {
 ; RC32MIN-LABEL: mul_neg17_i32:
 ; RC32MIN:       ldpc r2, {{.*}}
 ; RC32MIN:       ldpc r0, {{.*}}
-; RC32MIN:       jalr s7, r0
+; RC32MIN:       jalr s3, r0
   %v = mul i32 %x, -17
   ret i32 %v
 }
@@ -196,7 +196,7 @@ define i32 @mul_17_i32_size(i32 %x) optsize {
 ; RC32MIN-LABEL: mul_17_i32_size:
 ; RC32MIN:       ldi r2, 17
 ; RC32MIN:       ldpc r0, {{.*}}
-; RC32MIN:       jalr s7, r0
+; RC32MIN:       jalr s3, r0
   %v = mul i32 %x, 17
   ret i32 %v
 }
@@ -208,7 +208,7 @@ define i32 @mul_24_i32_size(i32 %x) optsize {
 ; RC32MIN-LABEL: mul_24_i32_size:
 ; RC32MIN:       ldi r2, 24
 ; RC32MIN:       ldpc r0, {{.*}}
-; RC32MIN:       jalr s7, r0
+; RC32MIN:       jalr s3, r0
   %v = mul i32 %x, 24
   ret i32 %v
 }

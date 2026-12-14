@@ -3,5 +3,5 @@
 jall s7, 0
 
 # CHECK: Flags [
-# CHECK: EF_RISCC_ABI_V0 (0x1)
+# CHECK: EF_RISCC_ABI_V1 (0x2)
 # CHECK: EF_RISCC_PROFILE_SYS (0x30)

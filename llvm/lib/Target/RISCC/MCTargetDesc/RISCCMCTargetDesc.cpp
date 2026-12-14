@@ -36,7 +36,7 @@ static MCInstrInfo *createRISCCMCInstrInfo() {
 
 static MCRegisterInfo *createRISCCMCRegisterInfo(const Triple &) {
   auto *X = new MCRegisterInfo();
-  InitRISCCMCRegisterInfo(X, RISCC::S7);
+  InitRISCCMCRegisterInfo(X, RISCC::S3);
   return X;
 }
 

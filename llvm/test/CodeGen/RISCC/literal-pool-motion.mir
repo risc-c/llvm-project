@@ -21,7 +21,7 @@
 # ON:       addi r2, 1
 # ON:       ldpc r1,
 # ON-NOT:   jmp8
-# ON:       ret s7
+# ON:       ret s3
 # ON:       .long 286331153
 # OFF-LABEL: sink:
 # OFF:      ldpc r1,
@@ -47,7 +47,7 @@
 # ON:       ldpc r1,
 # ON-NEXT:  ldpc r2,
 # ON-NOT:   jmp8
-# ON:       ret s7
+# ON:       ret s3
 # ON:       .long 286331153
 # OFF-LABEL: joint:
 # OFF:      ldpc r1,
@@ -61,7 +61,7 @@
 # ON:       ldpc r1,
 # ON-NEXT:  ldpc r2,
 # ON-NOT:   jmp8
-# ON:       ret s7
+# ON:       ret s3
 # ON:       .long 286331153
 # ON:       .long 572662306
 # OFF-LABEL: joint_distinct:
@@ -92,7 +92,7 @@
 # ON-NEXT:  ldx r1, [r1 + r4]
 # ON-NEXT:  st r3, [r5 + 0]
 # ON-NOT:   jmp8
-# ON:       ret s7
+# ON:       ret s3
 
 # A shared input's last use changes when read/read-independent instructions
 # move. Its kill flag must follow the new last use, not the old schedule.
@@ -137,7 +137,7 @@ for name in cases:
         print("  - { id: 1, value: 'i32 572662306', alignment: 4 }")
     print('body: |')
     print('  bb.0:')
-    print('    liveins: $r2, $r3, $r4, $r5, $s7')
+    print('    liveins: $r2, $r3, $r4, $r5, $s3')
     print('    $r1 = LDPC %const.0 :: (load (s32) from constant-pool)')
     if name == "ordered":
         print('    $r3 = LD32 $r4, 0 :: (volatile load (s32) from %ir.p)')
@@ -154,5 +154,5 @@ for name in cases:
         print('    $r2 = MOV32 killed $r4')
     for _ in range(132):
         print(f'    ${filler} = ADDI32 ${filler}, 1')
-    print('    RETS implicit $s7, implicit $r1' + (', implicit $r2' if joint else ''))
+    print('    RETS implicit $s3, implicit $r1' + (', implicit $r2' if joint else ''))
     print('...')

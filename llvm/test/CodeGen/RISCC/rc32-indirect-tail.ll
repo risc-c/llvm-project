@@ -25,8 +25,8 @@ define i32 @mandatory_indirect_tail(ptr %f, i32 %x) {
 
 define i32 @call_then_indirect(ptr %f, i32 %x) {
 ; CHECK-LABEL: call_then_indirect:
-; CHECK: jalr s7,
-; CHECK: mts s7,
+; CHECK: jalr s3,
+; CHECK: mts s3,
 ; CHECK: jalr s0, r3
 ; CHECK-NOT: ret
   %a = call i32 @callee(i32 %x)

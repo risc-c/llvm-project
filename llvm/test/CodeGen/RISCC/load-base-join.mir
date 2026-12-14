@@ -1,7 +1,7 @@
 # REQUIRES: riscc-registered-target
 # RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs %s -o - | FileCheck %s
 # RUN: sed -E 's/\b(MOV|LD|ADDI)\b/\132/g' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s
-# RUN: sed 's/liveins: $s7/liveins: $r4, $s7/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/liveins: $s3/liveins: $r4, $s3/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
 # RUN: sed 's/MOV $r1/MOV $r4/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
 
 # CHECK: bb.0:
@@ -21,24 +21,24 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     successors: %bb.2
     JMP8 %bb.2
   bb.1:
-    liveins: $r1, $r6, $s7
+    liveins: $r1, $r6, $s3
     successors: %bb.2, %bb.3
     $r6 = ADDI $r6, 4
     $r4 = MOV $r6
     $r0 = MOV $r1
     BEQZ %bb.3, implicit $r0
   bb.2:
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     successors: %bb.1
     $r6 = MOV $r4
     $r1 = ADDI $r1, -1
     $r4 = LD renamable $r4, 0
     JMP8 %bb.1
   bb.3:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...

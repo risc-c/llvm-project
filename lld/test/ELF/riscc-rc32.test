@@ -37,7 +37,7 @@ FileHeader:
   Data:    ELFDATA2LSB
   Type:    ET_REL
   Machine: EM_RISCC
-  Flags:   [ EF_RISCC_ABI_V0, EF_RISCC_PROFILE_MIN, EF_RISCC_RC32 ]
+  Flags:   [ EF_RISCC_ABI_V1, EF_RISCC_PROFILE_MIN, EF_RISCC_RC32 ]
 Sections:
   - Name:    .text
     Type:    SHT_PROGBITS
@@ -74,7 +74,7 @@ FileHeader:
   Data:    ELFDATA2LSB
   Type:    ET_REL
   Machine: EM_RISCC
-  Flags:   [ EF_RISCC_ABI_V0, EF_RISCC_PROFILE_MIN, EF_RISCC_RC32 ]
+  Flags:   [ EF_RISCC_ABI_V1, EF_RISCC_PROFILE_MIN, EF_RISCC_RC32 ]
 Sections:
   - Name:    .text
     Type:    SHT_PROGBITS
@@ -111,7 +111,7 @@ FileHeader:
   Data:    ELFDATA2LSB
   Type:    ET_REL
   Machine: EM_RISCC
-  Flags:   [ EF_RISCC_ABI_V0, EF_RISCC_PROFILE_MIN, EF_RISCC_RC32 ]
+  Flags:   [ EF_RISCC_ABI_V1, EF_RISCC_PROFILE_MIN, EF_RISCC_RC32 ]
 Sections:
   - Name:    .text
     Type:    SHT_PROGBITS
@@ -133,7 +133,7 @@ FileHeader:
   Data:    ELFDATA2LSB
   Type:    ET_REL
   Machine: EM_RISCC
-  Flags:   [ EF_RISCC_ABI_V0, EF_RISCC_PROFILE_MIN ]
+  Flags:   [ EF_RISCC_ABI_V1, EF_RISCC_PROFILE_MIN ]
 Sections:
   - Name:    .text
     Type:    SHT_PROGBITS
@@ -147,7 +147,7 @@ FileHeader:
   Data:    ELFDATA2LSB
   Type:    ET_REL
   Machine: EM_RISCC
-  Flags:   [ EF_RISCC_ABI_V0, EF_RISCC_PROFILE_MIN, EF_RISCC_RC32 ]
+  Flags:   [ EF_RISCC_ABI_V1, EF_RISCC_PROFILE_MIN, EF_RISCC_RC32 ]
 Sections:
   - Name:    .text
     Type:    SHT_PROGBITS
@@ -161,7 +161,7 @@ FileHeader:
   Data:    ELFDATA2LSB
   Type:    ET_REL
   Machine: EM_RISCC
-  Flags:   [ EF_RISCC_ABI_V0, EF_RISCC_PROFILE_SYS, EF_RISCC_RC32 ]
+  Flags:   [ EF_RISCC_ABI_V1, EF_RISCC_PROFILE_SYS, EF_RISCC_RC32 ]
 Sections:
   - Name:    .text
     Type:    SHT_PROGBITS
@@ -202,7 +202,7 @@ FileHeader:
   Data:    ELFDATA2LSB
   Type:    ET_REL
   Machine: EM_RISCC
-  Flags:   [ EF_RISCC_ABI_V0, EF_RISCC_PROFILE_SYS, EF_RISCC_RC32 ]
+  Flags:   [ EF_RISCC_ABI_V1, EF_RISCC_PROFILE_SYS, EF_RISCC_RC32 ]
 Sections:
   - Name:    .text
     Type:    SHT_PROGBITS

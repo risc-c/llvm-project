@@ -65,10 +65,10 @@ fixedStack:
   - { id: 0, type: default, offset: 0, size: 4, alignment: 4, isImmutable: true }
 body: |
   bb.0:
-    liveins: $r2, $r7, $s7
+    liveins: $r2, $r7, $s3
     $r1 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
     $r2 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: stack_copy_forward
@@ -78,11 +78,11 @@ fixedStack:
   - { id: 0, type: default, offset: 0, size: 4, alignment: 4, isImmutable: true }
 body: |
   bb.0:
-    liveins: $r1, $r2, $r3, $r7, $s7
+    liveins: $r1, $r2, $r3, $r7, $s3
     $r1 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
     $r2 = MOV32 $r1
     $r3 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
-    RETS implicit $s7, implicit $r1, implicit $r2, implicit $r3
+    RETS implicit $s3, implicit $r1, implicit $r2, implicit $r3
 ...
 ---
 name: stack_load_clobber
@@ -92,11 +92,11 @@ fixedStack:
   - { id: 0, type: default, offset: 0, size: 4, alignment: 4, isImmutable: true }
 body: |
   bb.0:
-    liveins: $r1, $r2, $r7, $s7
+    liveins: $r1, $r2, $r7, $s3
     $r1 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
     $r1 = LDI32 9
     $r2 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: stack_store_barrier
@@ -106,11 +106,11 @@ fixedStack:
   - { id: 0, type: default, offset: 0, size: 4, alignment: 4, isImmutable: true }
 body: |
   bb.0:
-    liveins: $r1, $r2, $r3, $r4, $r7, $s7
+    liveins: $r1, $r2, $r3, $r4, $r7, $s3
     $r1 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
     ST32 $r2, $r3, 4 :: (store (s32))
     $r4 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
-    RETS implicit $s7, implicit $r1, implicit $r4
+    RETS implicit $s3, implicit $r1, implicit $r4
 ...
 ---
 name: stack_volatile
@@ -120,11 +120,11 @@ fixedStack:
   - { id: 0, type: default, offset: 0, size: 4, alignment: 4, isImmutable: true }
 body: |
   bb.0:
-    liveins: $r1, $r2, $r7, $s7
+    liveins: $r1, $r2, $r7, $s3
     $r3 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
     $r1 = LD32 $r7, 0 :: (volatile load (s32) from %fixed-stack.0)
     $r2 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
-    RETS implicit $s7, implicit $r1, implicit $r2, implicit $r3
+    RETS implicit $s3, implicit $r1, implicit $r2, implicit $r3
 ...
 ---
 name: stack_offset
@@ -134,10 +134,10 @@ fixedStack:
   - { id: 0, type: default, offset: 0, size: 4, alignment: 4, isImmutable: true }
 body: |
   bb.0:
-    liveins: $r1, $r2, $r7, $s7
+    liveins: $r1, $r2, $r7, $s3
     $r1 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
     $r2 = LD32 $r7, 4 :: (load (s32) from %fixed-stack.0 + 4)
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: stack_sp_change
@@ -147,11 +147,11 @@ fixedStack:
   - { id: 0, type: default, offset: 0, size: 4, alignment: 4, isImmutable: true }
 body: |
   bb.0:
-    liveins: $r1, $r2, $r7, $s7
+    liveins: $r1, $r2, $r7, $s3
     $r1 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
     $r7 = ADDI32 $r7, 4
     $r2 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
-    RETS implicit $s7, implicit $r1, implicit $r2, implicit $r7
+    RETS implicit $s3, implicit $r1, implicit $r2, implicit $r7
 ...
 ---
 name: stack_call_barrier
@@ -161,11 +161,11 @@ fixedStack:
   - { id: 0, type: default, offset: 0, size: 4, alignment: 4, isImmutable: true }
 body: |
   bb.0:
-    liveins: $r1, $r2, $r3, $r7, $s7
+    liveins: $r1, $r2, $r3, $r7, $s3
     $r1 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
-    CALL32 $r3, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL32 $r3, csr_riscc, implicit-def $s3, implicit-def $r0
     $r2 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: stack_frame
@@ -175,9 +175,9 @@ fixedStack:
   - { id: 0, type: default, offset: 0, size: 4, alignment: 4, isImmutable: true }
 body: |
   bb.0:
-    liveins: $r1, $r2, $r4, $r7, $s2, $s7
+    liveins: $r1, $r2, $r4, $r7, $s2, $s3
     $r1 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
     $s2 = frame-setup MTS $r4
     $r2 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...

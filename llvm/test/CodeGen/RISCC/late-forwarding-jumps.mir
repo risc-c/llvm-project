@@ -70,5 +70,5 @@ body: |
         for _ in range(125):
             print(f'    $r1 = {ldi} 0')
     print('''  bb.4:
-    RETS implicit $s7
+    RETS implicit $s3
 ...''')

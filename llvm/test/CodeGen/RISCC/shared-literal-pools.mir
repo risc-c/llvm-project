@@ -24,7 +24,7 @@
 # CHECK-NEXT:  addi r0, -1
 # CHECK-NEXT:  bnez [[LOOP]]
 # CHECK-NOT:   .long
-# CHECK:       ret s7
+# CHECK:       ret s3
 
 # An existing unconditional branch provides a free gap for the loop's
 # literals, even when a later long block needs an island of its own.
@@ -51,7 +51,7 @@
 # CHECK-NEXT:  [[CONTINUE]]:
 # CHECK:       .zero 300
 # CHECK-NOT:   .long
-# CHECK:       ret s7
+# CHECK:       ret s3
 
 --- |
   target triple = "riscc-none-elf"
@@ -79,7 +79,7 @@ body: |
     BNEZ %bb.1, implicit $r0
   bb.2:
     INLINEASM &".space 300", sideeffect attdialect
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: barrier_pool
@@ -105,5 +105,5 @@ body: |
     INLINEASM &".space 300", sideeffect attdialect
     $r3 = LDPC %const.2
     INLINEASM &".space 300", sideeffect attdialect
-    RETS implicit $s7
+    RETS implicit $s3
 ...

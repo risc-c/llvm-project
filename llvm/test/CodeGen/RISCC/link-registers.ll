@@ -18,7 +18,7 @@ declare void @external()
 
 define internal i16 @private_leaf(i16 %value) {
 ; CHECK-LABEL: private_leaf:
-; CHECK:       ret s3
+; CHECK:       ret s7
   %result = add i16 %value, 1
   ret i16 %result
 }
@@ -27,20 +27,20 @@ define i16 @call_private(i16 %value) {
 ; CHECK-LABEL: call_private:
 ; CHECK-NOT:   addi r7,
 ; CHECK-NOT:   mfs
-; FULL:        jall s3, private_leaf
+; FULL:        jall s7, private_leaf
 ; MIN:         ldi16 r0, private_leaf
-; MIN-NEXT:    jalr s3, r0
+; MIN-NEXT:    jalr s7, r0
 ; RC32:        ldpc r0,
-; RC32-NEXT:   jalr s3, r0
-; CHECK-NEXT:  ret s7
+; RC32-NEXT:   jalr s7, r0
+; CHECK-NEXT:  ret s3
   %result = call i16 @private_leaf(i16 %value)
   ret i16 %result
 }
 
 define i16 @musttail_private(i16 %value) {
 ; CHECK-LABEL: musttail_private:
-; CHECK:       mfs r0, s7
-; CHECK-NEXT:  mts s3, r0
+; CHECK:       mfs r0, s3
+; CHECK-NEXT:  mts s7, r0
 ; FULL-NEXT:   jall s0, private_leaf
 ; MIN-NEXT:    ldi16 r0, private_leaf
 ; MIN-NEXT:    jalr s0, r0
@@ -53,12 +53,12 @@ define i16 @musttail_private(i16 %value) {
 
 define internal void @private_nonleaf() {
 ; CHECK-LABEL: private_nonleaf:
-; CHECK:       mfs r0, s3
+; CHECK:       mfs r0, s7
 ; CHECK:       st r0,
-; FULL:        jall s7, external
-; MIN:         jalr s7,
+; FULL:        jall s3, external
+; MIN:         jalr s3,
 ; RC32:        ldpc r0,
-; RC32-NEXT:   jalr s7, r0
+; RC32-NEXT:   jalr s3, r0
 ; RC16:        ld r0,
 ; RC16-NEXT:   addi r7, 2
 ; RC16-NEXT:   jalr s0, r0
@@ -71,18 +71,18 @@ define internal void @private_nonleaf() {
 
 define void @call_private_nonleaf() {
 ; CHECK-LABEL: call_private_nonleaf:
-; FULL:        jall s3, private_nonleaf
+; FULL:        jall s7, private_nonleaf
 ; MIN:         ldi16 r0, private_nonleaf
-; MIN-NEXT:    jalr s3, r0
+; MIN-NEXT:    jalr s7, r0
 ; RC32:        ldpc r0,
-; RC32-NEXT:   jalr s3, r0
+; RC32-NEXT:   jalr s7, r0
   call void @private_nonleaf()
   ret void
 }
 
 define internal i16 @private_tail_target(i16 %value) {
 ; CHECK-LABEL: private_tail_target:
-; CHECK:       ret s3
+; CHECK:       ret s7
   %result = add i16 %value, 2
   ret i16 %result
 }
@@ -102,11 +102,11 @@ define internal i16 @private_tail_caller(i16 %value) {
 ; Keep the private tail-call chain reachable when IPRA traverses callees first.
 define i16 @call_private_tail(i16 %value) {
 ; CHECK-LABEL: call_private_tail:
-; FULL:        jall s3, private_tail_caller
+; FULL:        jall s7, private_tail_caller
 ; MIN:         ldi16 r0, private_tail_caller
-; MIN-NEXT:    jalr s3, r0
+; MIN-NEXT:    jalr s7, r0
 ; RC32:        ldpc r0,
-; RC32-NEXT:   jalr s3, r0
+; RC32-NEXT:   jalr s7, r0
   %result = call i16 @private_tail_caller(i16 %value)
   ret i16 %result
 }
@@ -115,12 +115,12 @@ define i16 @call_private_tail(i16 %value) {
 ; through the saved address; the original link is caller-saved.
 define void @clobber_public_link() {
 ; CHECK-LABEL: clobber_public_link:
-; CHECK:       mfs r0, s7
+; CHECK:       mfs r0, s3
 ; CHECK-NEXT:  mts s2, r0
 ; CHECK-NOT:   st
 ; CHECK-NOT:   ld
 ; CHECK:       ret s2
-  call void asm sideeffect "", "~{s7}"()
+  call void asm sideeffect "", "~{s3}"()
   ret void
 }
 
@@ -134,19 +134,19 @@ define i16 @public_leaf(i16 %value) noinline {
 
 define i16 @public_call_private_tail(i16 %value) {
 ; CHECK-LABEL: public_call_private_tail:
-; CHECK:       mfs r0, s7
+; CHECK:       mfs r0, s3
 ; CHECK-NEXT:  mts s2, r0
-; FULL:        jall s7, public_leaf
-; MIN:         jalr s7, r0
+; FULL:        jall s3, public_leaf
+; MIN:         jalr s3, r0
 ; RC32:        ldpc r0,
-; RC32:        jalr s7, r0
+; RC32:        jalr s3, r0
 ; RC16:        mfs r0, s2
-; RC16:        mts s3, r0
+; RC16:        mts s7, r0
 ; FULL-NEXT:   jall s0, private_leaf
 ; MIN-NEXT:    ldi16 r0, private_leaf
 ; MIN-NEXT:    jalr s0, r0
 ; RC32-NEXT:   mfs r0, s2
-; RC32-NEXT:   mts s3, r0
+; RC32-NEXT:   mts s7, r0
 ; RC32:        ldpc r0,
 ; RC32-NEXT:   jalr s0, r0
   %called = call i16 @public_leaf(i16 %value)
@@ -156,21 +156,21 @@ define i16 @public_call_private_tail(i16 %value) {
 
 define i16 @public_stack_private_tail() {
 ; CHECK-LABEL: public_stack_private_tail:
-; CHECK:       mfs r0, s7
+; CHECK:       mfs r0, s3
 ; CHECK-NEXT:  st r0, [r7 + 0]
-; FULL:        jall s7, external
-; MIN:         jalr s7, r0
+; FULL:        jall s3, external
+; MIN:         jalr s3, r0
 ; RC16:        ld r0, [r7 + 0]
-; RC16:        mts s3, r0
+; RC16:        mts s7, r0
 ; RC16-NEXT:   addi r7, 2
 ; FULL-NEXT:   jall s0, private_leaf
 ; MIN-NEXT:    ldi16 r0, private_leaf
 ; MIN-NEXT:    jalr s0, r0
 ; RC32:        ldpc r0,
-; RC32-NEXT:   jalr s7, r0
+; RC32-NEXT:   jalr s3, r0
 ; RC32:        ld r0, [r7 + 0]
 ; RC32-NEXT:   ldi r1, 4
-; RC32-NEXT:   mts s3, r0
+; RC32-NEXT:   mts s7, r0
 ; RC32-NEXT:   addi r7, 4
 ; RC32:        ldpc r0,
 ; RC32-NEXT:   jalr s0, r0
@@ -181,19 +181,19 @@ define i16 @public_stack_private_tail() {
 
 define internal i16 @private_call_public_tail(i16 %value) {
 ; CHECK-LABEL: private_call_public_tail:
-; CHECK:       mfs r0, s3
+; CHECK:       mfs r0, s7
 ; CHECK-NEXT:  mts s2, r0
-; FULL:        jall s3, private_leaf
-; MIN:         jalr s3, r0
+; FULL:        jall s7, private_leaf
+; MIN:         jalr s7, r0
 ; RC32:        ldpc r0,
-; RC32:        jalr s3, r0
+; RC32:        jalr s7, r0
 ; RC16:        mfs r0, s2
-; RC16:        mts s7, r0
+; RC16:        mts s3, r0
 ; FULL-NEXT:   jall s0, public_leaf
 ; MIN-NEXT:    ldi16 r0, public_leaf
 ; MIN-NEXT:    jalr s0, r0
 ; RC32-NEXT:   mfs r0, s2
-; RC32-NEXT:   mts s7, r0
+; RC32-NEXT:   mts s3, r0
 ; RC32:        ldpc r0,
 ; RC32-NEXT:   jalr s0, r0
   %called = call i16 @private_leaf(i16 %value)
@@ -203,21 +203,21 @@ define internal i16 @private_call_public_tail(i16 %value) {
 
 define internal i16 @private_stack_public_tail() {
 ; CHECK-LABEL: private_stack_public_tail:
-; CHECK:       mfs r0, s3
+; CHECK:       mfs r0, s7
 ; CHECK-NEXT:  st r0, [r7 + 0]
-; FULL:        jall s7, external
-; MIN:         jalr s7, r0
+; FULL:        jall s3, external
+; MIN:         jalr s3, r0
 ; RC16:        ld r0, [r7 + 0]
-; RC16:        mts s7, r0
+; RC16:        mts s3, r0
 ; RC16-NEXT:   addi r7, 2
 ; FULL-NEXT:   jall s0, public_leaf
 ; MIN-NEXT:    ldi16 r0, public_leaf
 ; MIN-NEXT:    jalr s0, r0
 ; RC32:        ldpc r0,
-; RC32-NEXT:   jalr s7, r0
+; RC32-NEXT:   jalr s3, r0
 ; RC32:        ld r0, [r7 + 0]
 ; RC32-NEXT:   ldi r1, 4
-; RC32-NEXT:   mts s7, r0
+; RC32-NEXT:   mts s3, r0
 ; RC32-NEXT:   addi r7, 4
 ; RC32:        ldpc r0,
 ; RC32-NEXT:   jalr s0, r0
@@ -242,10 +242,10 @@ define void @call_forever() noreturn {
 ; CHECK-NOT:   mfs
 ; CHECK-NOT:   mts
 ; CHECK-NOT:   st
-; FULL:        jall s7, external
-; MIN:         jalr s7, r0
+; FULL:        jall s3, external
+; MIN:         jalr s3, r0
 ; RC32:        ldpc r0,
-; RC32-NEXT:   jalr s7, r0
+; RC32-NEXT:   jalr s3, r0
 entry:
   br label %loop
 loop:

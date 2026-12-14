@@ -89,7 +89,7 @@
 # RC16-NOT:   MOV
 # RC16:       BNEZ %bb.1, implicit {{(killed )?}}$r0
 # RC16:       bb.2.exit:
-# RC16:       liveins: $r4, $s7
+# RC16:       liveins: $r4, $s3
 # RC16:       bb.3.alt:
 # RC16:       JMP8 %bb.2
 # RC16-LABEL: name: two_entries
@@ -142,7 +142,7 @@
 # RC32-NOT:   MOV32
 # RC32:       BNEZ %bb.1, implicit {{(killed )?}}$r0
 # RC32:       bb.2.exit:
-# RC32:       liveins: $r4, $s7
+# RC32:       liveins: $r4, $s3
 # RC32:       bb.3.alt:
 # RC32:       JMP8 %bb.2
 # RC32-LABEL: name: two_entries
@@ -248,11 +248,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r2, $r4, $s7
+    liveins: $r2, $r4, $s3
     successors: %bb.1.loop
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r2, $r4, $s7
+    liveins: $r2, $r4, $s3
     successors: %bb.1.loop, %bb.2.exit
     renamable $r2 = ADDI renamable $r2, 1
     renamable $r0 = LD renamable $r4, 0 :: (load (s16))
@@ -262,8 +262,8 @@ body: |
     BNEZ %bb.1.loop, implicit killed $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r4, $s7
-    RETS implicit $s7
+    liveins: $r4, $s3
+    RETS implicit $s3
 ...
 ---
 name: branch_register_size
@@ -271,19 +271,19 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     successors: %bb.1.loop
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     successors: %bb.1.loop, %bb.2.exit
     renamable $r2 = ADDI renamable $r2, 1
     $r0 = COPY killed renamable $r2
     BNEZ %bb.1.loop, implicit killed $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: fixed_r0_op
@@ -291,11 +291,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r2, $r4, $s7
+    liveins: $r2, $r4, $s3
     successors: %bb.1.loop
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r2, $r4, $s7
+    liveins: $r2, $r4, $s3
     successors: %bb.1.loop, %bb.2.exit
     renamable $r2 = ADDI renamable $r2, 1
     renamable $r0 = LD renamable $r4, 0 :: (load (s16))
@@ -306,8 +306,8 @@ body: |
     BNEZ %bb.1.loop, implicit killed $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r4, $s7
-    RETS implicit $s7
+    liveins: $r4, $s3
+    RETS implicit $s3
 ...
 ---
 name: carrier_liveout
@@ -315,11 +315,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r2, $r4, $s7
+    liveins: $r2, $r4, $s3
     successors: %bb.1.loop
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r2, $r4, $s7
+    liveins: $r2, $r4, $s3
     successors: %bb.1.loop, %bb.2.exit
     renamable $r2 = ADDI renamable $r2, 1
     renamable $r0 = LD renamable $r4, 0 :: (load (s16))
@@ -329,8 +329,8 @@ body: |
     BNEZ %bb.1.loop, implicit killed $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r2, $r4, $s7
-    RETS implicit $s7, implicit killed $r2
+    liveins: $r2, $r4, $s3
+    RETS implicit $s3, implicit killed $r2
 ...
 ---
 name: r0_livein
@@ -338,11 +338,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r0, $r2, $r4, $s7
+    liveins: $r0, $r2, $r4, $s3
     successors: %bb.1.loop
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r2, $r4, $s7
+    liveins: $r0, $r2, $r4, $s3
     successors: %bb.1.loop, %bb.2.exit
     renamable $r2 = ADDI renamable $r2, 1
     renamable $r0 = LD renamable $r4, 0 :: (load (s16))
@@ -352,8 +352,8 @@ body: |
     BNEZ %bb.1.loop, implicit killed $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r4, $s7
-    RETS implicit $s7
+    liveins: $r4, $s3
+    RETS implicit $s3
 ...
 ---
 name: multi_entry
@@ -361,12 +361,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r0, $r2, $r4, $s7
+    liveins: $r0, $r2, $r4, $s3
     successors: %bb.1.loop, %bb.3.alt
     BNEZ %bb.3.alt, implicit $r0
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r2, $r4, $s7
+    liveins: $r2, $r4, $s3
     successors: %bb.1.loop, %bb.2.exit
     renamable $r2 = ADDI renamable $r2, 1
     renamable $r0 = LD renamable $r4, 0 :: (load (s16))
@@ -376,8 +376,8 @@ body: |
     BNEZ %bb.1.loop, implicit killed $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r4, $s7
-    RETS implicit $s7
+    liveins: $r4, $s3
+    RETS implicit $s3
   bb.3.alt:
     successors: %bb.2.exit
     JMP8 %bb.2.exit
@@ -388,12 +388,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r0, $r2, $r4, $s7
+    liveins: $r0, $r2, $r4, $s3
     successors: %bb.1.loop, %bb.3.alt
     BNEZ %bb.3.alt, implicit $r0
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r2, $r4, $s7
+    liveins: $r2, $r4, $s3
     successors: %bb.1.loop, %bb.2.exit
     renamable $r2 = ADDI renamable $r2, 1
     renamable $r0 = LD renamable $r4, 0 :: (load (s16))
@@ -403,10 +403,10 @@ body: |
     BNEZ %bb.1.loop, implicit killed $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r4, $s7
-    RETS implicit $s7
+    liveins: $r4, $s3
+    RETS implicit $s3
   bb.3.alt:
-    liveins: $r2, $r4, $s7
+    liveins: $r2, $r4, $s3
     successors: %bb.1.loop
     JMP8 %bb.1.loop
 ...
@@ -416,14 +416,14 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r4, $r6, $s7
+    liveins: $r4, $r6, $s3
     successors: %bb.1.loop
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r4, $r6, $s7
+    liveins: $r4, $r6, $s3
     successors: %bb.1.loop, %bb.2.exit
     renamable $r4 = ADDI renamable $r4, 1
-    CALL $r6, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL $r6, csr_riscc, implicit-def $s3, implicit-def $r0
     renamable $r0 = LD renamable $r4, 0 :: (load (s16))
     renamable $r0 = ADD renamable $r0, renamable $r4
     ST killed renamable $r0, renamable $r4, 0 :: (store (s16))
@@ -431,8 +431,8 @@ body: |
     BNEZ %bb.1.loop, implicit killed $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: undef_source
@@ -440,11 +440,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r2, $r4, $s7
+    liveins: $r2, $r4, $s3
     successors: %bb.1.loop
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r2, $r4, $s7
+    liveins: $r2, $r4, $s3
     successors: %bb.1.loop, %bb.2.exit
     renamable $r2 = ADDI renamable $r2, 1
     renamable $r0 = LD renamable $r4, 0 :: (load (s16))
@@ -454,8 +454,8 @@ body: |
     BNEZ %bb.1.loop, implicit killed $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r4, $s7
-    RETS implicit $s7
+    liveins: $r4, $s3
+    RETS implicit $s3
 ...
 ---
 name: pristine_carrier
@@ -465,11 +465,11 @@ frameInfo:
   isCalleeSavedInfoValid: true
 body: |
   bb.0.entry:
-    liveins: $r2, $r4, $s7
+    liveins: $r2, $r4, $s3
     successors: %bb.1.loop
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r2, $r4, $s7
+    liveins: $r2, $r4, $s3
     successors: %bb.1.loop, %bb.2.exit
     renamable $r0 = LD renamable $r2, 0 :: (load (s16))
     renamable $r1 = ADD renamable $r0, renamable $r4
@@ -478,8 +478,8 @@ body: |
     BNEZ %bb.1.loop, implicit killed $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 # RC16-LABEL: name: load_gap
 # RC16: $r0 = MOV {{.*}}$r1
@@ -505,24 +505,24 @@ frameInfo:
   isCalleeSavedInfoValid: true
 body: |
   bb.0:
-    liveins: $r1, $r3, $s7
+    liveins: $r1, $r3, $s3
     successors: %bb.1
   bb.1:
-    liveins: $r1, $r3, $s7
+    liveins: $r1, $r3, $s3
     successors: %bb.2, %bb.3
     renamable $r0 = LD renamable $r1, 4
     renamable $r0 = ADDI renamable $r0, 4
     renamable $r0 = LD renamable $r0, 0
     BEQZ %bb.3, implicit $r0
   bb.2:
-    liveins: $r1, $r3, $s7
+    liveins: $r1, $r3, $s3
     successors: %bb.1(0x70000000), %bb.3(0x10000000)
     renamable $r1 = LD renamable $r1, 0
     $r0 = MOV renamable $r1
     BNEZ %bb.1, implicit $r0
   bb.3:
-    liveins: $r3, $s7
-    RETS implicit $s7, implicit $r3
+    liveins: $r3, $s3
+    RETS implicit $s3, implicit $r3
 ...
 # The latch exit still needs the pointer in its original register.
 # RC16-LABEL: name: load_gap_liveout
@@ -537,21 +537,21 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     successors: %bb.1
   bb.1:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     successors: %bb.2, %bb.3
     renamable $r0 = LD renamable $r1, 4
     renamable $r0 = LD renamable $r0, 0
     BEQZ %bb.3, implicit $r0
   bb.2:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     successors: %bb.1(0x70000000), %bb.3(0x10000000)
     renamable $r1 = LD renamable $r1, 0
     $r0 = MOV renamable $r1
     BNEZ %bb.1, implicit $r0
   bb.3:
-    liveins: $r1, $s7
-    RETS implicit $s7, implicit $r1
+    liveins: $r1, $s3
+    RETS implicit $s3, implicit $r1
 ...

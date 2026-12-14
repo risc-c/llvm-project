@@ -69,7 +69,7 @@ for block, successors in enumerate(edges):
     print(f'  bb.{block}{alignment}:')
     if successors:
         print('    successors: ' + ', '.join(f'%bb.{n}' for n in successors))
-    print('    liveins: $s7')
+    print('    liveins: $s3')
     print(f'    $r0 = {opcode} {block + 1}')
     if len(successors) == 2:
         print(f'    BNEZ %bb.{successors[1]}, implicit $r0')
@@ -77,5 +77,5 @@ for block, successors in enumerate(edges):
     elif successors:
         print(f'    JMP8 %bb.{successors[0]}')
     else:
-        print('    RETS implicit $s7')
+        print('    RETS implicit $s3')
 print('...')

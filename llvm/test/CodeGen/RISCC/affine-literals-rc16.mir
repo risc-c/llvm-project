@@ -1,7 +1,7 @@
 # REQUIRES: riscc-registered-target
 # RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs %s -o - | FileCheck %s \
 # RUN:   --check-prefixes=CHECK,FULL
-# RUN: sed 's/RETS implicit \$s7/RET_NANO \$r6/g; s/\$s7/\$r6/g' %s | llc -x mir -mtriple=riscc -mcpu=nano \
+# RUN: sed 's/RETS implicit \$s3/RET_NANO \$r6/g; s/\$s3/\$r6/g' %s | llc -x mir -mtriple=riscc -mcpu=nano \
 # RUN:   -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefixes=CHECK,NANO
 
 # Native RC16 constants use LDI16, not the RC32 literal-load instruction.
@@ -29,19 +29,19 @@ name: wrapping_constant
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     $r1 = LDI16 65530
     ST $r1, $r3, 0 :: (store (s16))
     $r1 = LDI16 7
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: other_register
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r2 = LDI16 700
     $r0 = LDI16 707
-    RETS implicit $s7, implicit $r0, implicit $r2
+    RETS implicit $s3, implicit $r0, implicit $r2
 ...

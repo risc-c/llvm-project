@@ -6,7 +6,7 @@
 # RUN: sed '/^    BNEZ/i\    $r4 = ADDI $r4, 1' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
 
 # Without the entry copy, only a hot loop at -O3 warrants an extra exit ADDI.
-# RUN: sed 's/liveins: $r2, $r3, $s7/liveins: $r4, $r3, $s7/; /renamable $r4 = MOV/d' %s > %t.mir
+# RUN: sed 's/liveins: $r2, $r3, $s3/liveins: $r4, $r3, $s3/; /renamable $r4 = MOV/d' %s > %t.mir
 # RUN: llc -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs %t.mir -o - | FileCheck %s --check-prefix=EXIT
 # RUN: sed -E 's/\b(MOV|LD|ADDI|XOR|ST)\b/\132/g; s/s16/s32/g; s/, 2 ::/, 4 ::/g; s/, -6$/, -12/' %t.mir | llc -x mir -O3 -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=EXIT
 # RUN: llc -O2 -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs %t.mir -o - | FileCheck %s --check-prefix=KEEP
@@ -45,12 +45,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $r3, $s7
+    liveins: $r2, $r3, $s3
     successors: %bb.1
     renamable $r4 = MOV renamable $r2
     $r3 = ADDI $r3, 2
   bb.1:
-    liveins: $r3, $r4, $s7
+    liveins: $r3, $r4, $s3
     successors: %bb.1(0x70000000), %bb.2(0x10000000)
     renamable $r0 = LD $r4, 0 :: (load (s16))
     renamable $r2 = MOV renamable $r4
@@ -59,8 +59,8 @@ body: |
     renamable $r4 = ADDI renamable $r4, -6
     BNEZ %bb.1, implicit $r0
   bb.2:
-    liveins: $r2, $r3, $r4, $s7
+    liveins: $r2, $r3, $r4, $s3
     ST $r2, $r3, 0
     ST $r4, $r3, 4
-    RETS implicit $s7
+    RETS implicit $s3
 ...

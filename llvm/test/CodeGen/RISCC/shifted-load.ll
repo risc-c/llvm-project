@@ -6,7 +6,7 @@
 ; RC32-LABEL: shift_byte:
 ; RC32: ldb [[V:r[0-6]]], [r1]
 ; RC32-NEXT: slli r1, [[V]], 3
-; RC32-NEXT: ret s7
+; RC32-NEXT: ret s3
 define i32 @shift_byte(ptr %p) {
  %v = load i32, ptr %p, align 4
  %s = shl i32 %v, 3
@@ -16,7 +16,7 @@ define i32 @shift_byte(ptr %p) {
 ; RC32-LABEL: shift_half:
 ; RC32: ldh [[V:r[0-6]]], [r1]
 ; RC32-NEXT: slli r1, [[V]], 3
-; RC32-NEXT: ret s7
+; RC32-NEXT: ret s3
 define i32 @shift_half(ptr %p) {
  %v = load i32, ptr %p, align 4
  %s = shl i32 %v, 3
@@ -26,7 +26,7 @@ define i32 @shift_half(ptr %p) {
 ; RC32-LABEL: shift_volatile:
 ; RC32: ld {{r[0-6]}}, [r1 + 0]
 ; RC32: and
-; RC32: ret s7
+; RC32: ret s3
 define i32 @shift_volatile(ptr %p) {
  %v = load volatile i32, ptr %p, align 4
  %s = shl i32 %v, 3
@@ -36,11 +36,11 @@ define i32 @shift_volatile(ptr %p) {
 ; RC16-LABEL: shift_byte16:
 ; RC16: ldb [[V:r[0-6]]], [r1]
 ; RC16-NEXT: slli r1, [[V]], 3
-; RC16-NEXT: ret s7
+; RC16-NEXT: ret s3
 ; RC32-LABEL: shift_byte16:
 ; RC32: ldb [[V:r[0-6]]], [r1]
 ; RC32-NEXT: slli r1, [[V]], 3
-; RC32-NEXT: ret s7
+; RC32-NEXT: ret s3
 define i16 @shift_byte16(ptr %p) {
  %v = load i16, ptr %p, align 2
  %s = shl i16 %v, 3

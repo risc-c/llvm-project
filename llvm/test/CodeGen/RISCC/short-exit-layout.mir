@@ -9,11 +9,11 @@
 # CHECK: beqz [[LONG:.LBB[0-9_]+]]
 # CHECK-NEXT: {{.*}}bb.
 # CHECK-NEXT: ldi r1, 0
-# CHECK-NEXT: ret s7
+# CHECK-NEXT: ret s3
 # CHECK: [[LONG]]:
 # CHECK-NEXT: ldi r1, 7
 # CHECK-NEXT: addi r1, 1
-# CHECK-NEXT: ret s7
+# CHECK-NEXT: ret s3
 
 # Preserve a known preference for the existing fallthrough, equal-sized exits,
 # outside predecessors, and CFI whose interpretation depends on layout.
@@ -43,10 +43,10 @@ body: |
   bb.1:
     $r1 = LDI32 7
     $r1 = ADDI32 $r1, 1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
   bb.2:
     $r1 = LDI32 0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: weighted_exits
@@ -58,10 +58,10 @@ body: |
   bb.1:
     $r1 = LDI32 7
     $r1 = ADDI32 $r1, 1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
   bb.2:
     $r1 = LDI32 0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: same_size
@@ -72,10 +72,10 @@ body: |
     BNEZ %bb.2, implicit $r0
   bb.1:
     $r1 = LDI32 7
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
   bb.2:
     $r1 = LDI32 0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: outside_predecessor
@@ -87,10 +87,10 @@ body: |
   bb.1:
     $r1 = LDI32 7
     $r1 = ADDI32 $r1, 1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
   bb.2:
     $r1 = LDI32 0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
   bb.3:
     successors: %bb.2
     JMP8 %bb.2
@@ -107,10 +107,10 @@ body: |
     $r1 = LDI32 7
     $r1 = ADDI32 $r1, 1
     CFI_INSTRUCTION restore_state
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
   bb.2:
     $r1 = LDI32 0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: address_taken
@@ -122,34 +122,34 @@ body: |
   bb.1:
     $r1 = LDI32 7
     $r1 = ADDI32 $r1, 1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
   bb.2 (machine-block-address-taken):
     $r1 = LDI32 0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 
 # Alignment can change the layout size even when instruction sizes decrease.
 # CHECK-LABEL: aligned_exit:
 # CHECK: ldi r1, 7
 # CHECK-NEXT: addi r1, 1
-# CHECK-NEXT: ret s7
+# CHECK-NEXT: ret s3
 # CHECK: ldi r1, 0
-# CHECK-NEXT: ret s7
+# CHECK-NEXT: ret s3
 ---
 name: aligned_exit
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.1(0x40000000), %bb.2(0x40000000)
     BNEZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDI32 7
     $r1 = ADDI32 $r1, 1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
   bb.2 (align 4):
-    liveins: $s7
+    liveins: $s3
     $r1 = LDI32 0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...

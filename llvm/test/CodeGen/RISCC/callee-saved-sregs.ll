@@ -11,10 +11,10 @@ declare void @external()
 define void @leaf_clobber_r5_r6() {
 ; CHECK-LABEL: leaf_clobber_r5_r6:
 ; CHECK:       mts s2, r5
-; CHECK-NEXT:  mts s3, r6
-; CHECK:       mfs r6, s3
+; CHECK-NEXT:  mts s7, r6
+; CHECK:       mfs r6, s7
 ; CHECK-NEXT:  mfs r5, s2
-; CHECK-NEXT:  ret s7
+; CHECK-NEXT:  ret s3
   call void asm sideeffect "", "~{r5},~{r6}"()
   ret void
 }
@@ -33,24 +33,24 @@ define void @leaf_clobber_s5_s6() {
 ; CHECK-DAG:   ld [[S5:r[0-6]]], [r7 + 2]
 ; CHECK-DAG:   mts s5, [[S5]]
 ; CHECK:       addi r7, 4
-; CHECK:       ret s7
+; CHECK:       ret s3
   call void asm sideeffect "", "~{s5},~{s6}"()
   ret void
 }
 
 ; A leaf under register pressure saves all three callee-saved GPRs in the
-; caller-saved cache bank, leaving S7 for the link.
+; caller-saved cache bank, leaving S3 for the link.
 define i16 @leaf_local_spill(i16 %a, i16 %b, i16 %c, i32 %value, i16 %suffix) {
 ; CHECK-LABEL: leaf_local_spill:
 ; CHECK-NOT:   addi r7,
 ; CHECK-DAG:   mts s2,
-; CHECK-DAG:   mts s3,
+; CHECK-DAG:   mts s7,
 ; CHECK-DAG:   mts s4,
 ; CHECK:       mfs r6, s4
-; CHECK:       mfs r5, s3
+; CHECK:       mfs r5, s7
 ; CHECK:       mfs r4, s2
 ; CHECK-NOT:   addi r7,
-; CHECK:       ret s7
+; CHECK:       ret s3
   %a.ok = icmp eq i16 %a, 1
   %b.ok = icmp eq i16 %b, 2
   %ab.ok = and i1 %a.ok, %b.ok
@@ -69,8 +69,8 @@ define i16 @leaf_local_spill(i16 %a, i16 %b, i16 %c, i32 %value, i16 %suffix) {
 define i16 @shift_call_clobber_r5_r6(i16 %value) minsize {
 ; CHECK-LABEL: shift_call_clobber_r5_r6:
 ; MIN:         ldi16 r0, __riscc_shlhi11
-; MIN-NEXT:    jalr s7, r0
-; FULL:        ret s7
+; MIN-NEXT:    jalr s3, r0
+; FULL:        ret s3
 ; MIN:         ret s2
   call void asm sideeffect "", "~{r5},~{r6}"()
   %result = shl i16 %value, 11
@@ -81,7 +81,7 @@ define i16 @shift_call_clobber_r5_r6(i16 %value) minsize {
 ; preserve callee-saved GPRs on the data stack.
 define void @ordinary_call_clobber_r5_r6() {
 ; CHECK-LABEL: ordinary_call_clobber_r5_r6:
-; CHECK-NOT:   mts s3, r5
+; CHECK-NOT:   mts s7, r5
 ; CHECK-NOT:   mts s4, r6
 ; CHECK:       st r5,
 ; CHECK:       st r6,

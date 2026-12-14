@@ -12,7 +12,7 @@ define i32 @left_two(i32 %x)  {
 ; CHECK-LABEL: left_two:
 ; CHECK: fsl1 r1, r1
 ; CHECK-NEXT: fsl1 r1, r1
-; CHECK-NEXT: ret s7
+; CHECK-NEXT: ret s3
   %r = call i32 @llvm.fshl.i32(i32 %x, i32 %x, i32 2)
   ret i32 %r
 }
@@ -22,7 +22,7 @@ define i32 @right_three(i32 %x)  {
 ; CHECK: fsr1 r1, r1
 ; CHECK-NEXT: fsr1 r1, r1
 ; CHECK-NEXT: fsr1 r1, r1
-; CHECK-NEXT: ret s7
+; CHECK-NEXT: ret s3
   %r = call i32 @llvm.fshr.i32(i32 %x, i32 %x, i32 3)
   ret i32 %r
 }
@@ -31,7 +31,7 @@ define i32 @left_inverse_two_size(i32 %x) optsize {
 ; CHECK-LABEL: left_inverse_two_size:
 ; CHECK: fsr1 r1, r1
 ; CHECK-NEXT: fsr1 r1, r1
-; CHECK-NEXT: ret s7
+; CHECK-NEXT: ret s3
   %r = call i32 @llvm.fshl.i32(i32 %x, i32 %x, i32 30)
   ret i32 %r
 }
@@ -41,7 +41,7 @@ define i32 @right_inverse_three_min(i32 %x) minsize optsize {
 ; CHECK: fsl1 r1, r1
 ; CHECK-NEXT: fsl1 r1, r1
 ; CHECK-NEXT: fsl1 r1, r1
-; CHECK-NEXT: ret s7
+; CHECK-NEXT: ret s3
   %r = call i32 @llvm.fshr.i32(i32 %x, i32 %x, i32 29)
   ret i32 %r
 }
@@ -52,7 +52,7 @@ define i32 @funnel_two(i32 %x, i32 %y) {
 ; CHECK: fsl1
 ; CHECK: {{slli|add}}
 ; CHECK: fsl1
-; CHECK: ret s7
+; CHECK: ret s3
   %r = call i32 @llvm.fshl.i32(i32 %x, i32 %y, i32 2)
   ret i32 %r
 }
@@ -63,7 +63,7 @@ define i32 @rotate_shared_input(i32 %x) {
 ; FULL-NOT: fsr1
 ; FULL: srli
 ; FULL: or
-; FULL: ret s7
+; FULL: ret s3
   %r = call i32 @llvm.fshr.i32(i32 %x, i32 %x, i32 6)
   %result = xor i32 %r, %x
   ret i32 %result

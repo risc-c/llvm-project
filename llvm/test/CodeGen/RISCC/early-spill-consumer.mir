@@ -16,10 +16,10 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0:
-    liveins: $r0, $r1, $r2, $s7
+    liveins: $r0, $r1, $r2, $s3
     JMP8 %bb.1
   bb.1:
-    liveins: $r0, $r1, $r2, $s7
+    liveins: $r0, $r1, $r2, $s3
     $r3 = XOR $r1, $r0
     ST killed $r3, %stack.0, 0 :: (store (s16) into %stack.0)
     $r3 = ADD $r1, $r0
@@ -29,8 +29,8 @@ body: |
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.2
   bb.2:
-    liveins: $r2, $s7
-    RETS implicit $s7, implicit $r2
+    liveins: $r2, $s3
+    RETS implicit $s3, implicit $r2
 ...
 # The exit still reads the slot, even though the next iteration overwrites it.
 # CHECK-LABEL: name: live_slot
@@ -46,10 +46,10 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0:
-    liveins: $r0, $r1, $r2, $s7
+    liveins: $r0, $r1, $r2, $s3
     JMP8 %bb.1
   bb.1:
-    liveins: $r0, $r1, $r2, $s7
+    liveins: $r0, $r1, $r2, $s3
     $r3 = XOR $r1, $r0
     ST killed $r3, %stack.0, 0 :: (store (s16) into %stack.0)
     $r3 = ADD $r1, $r0
@@ -59,9 +59,9 @@ body: |
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.2
   bb.2:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     $r1 = LD %stack.0, 0 :: (load (s16) from %stack.0)
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 # CHECK-LABEL: name: changed_operand
 # CHECK: bb.1:
@@ -76,10 +76,10 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0:
-    liveins: $r0, $r1, $r2, $s7
+    liveins: $r0, $r1, $r2, $s3
     JMP8 %bb.1
   bb.1:
-    liveins: $r0, $r1, $r2, $s7
+    liveins: $r0, $r1, $r2, $s3
     $r4 = SUB $r1, $r0
     ST killed $r4, %stack.0, 0 :: (store (s16) into %stack.0)
     $r4 = ADD $r1, $r0
@@ -89,6 +89,6 @@ body: |
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.2
   bb.2:
-    liveins: $r2, $s7
-    RETS implicit $s7, implicit $r2
+    liveins: $r2, $s3
+    RETS implicit $s3, implicit $r2
 ...

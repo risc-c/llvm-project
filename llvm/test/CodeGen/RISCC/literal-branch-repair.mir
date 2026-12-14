@@ -86,7 +86,7 @@ body: |
     $r2 = LDI32 2
     ST32 killed $r4, $r7, 0
     $r4 = MOV32 $r3
-    CALL32_LITERAL @callee0, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit killed $r3, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee0, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit killed $r3, implicit-def $r7, implicit-def $r1
     $r0 = MOV32 killed $r1
     BEQZ %bb.27, implicit $r0
 
@@ -99,7 +99,7 @@ body: |
     $r3 = LDI32 1
     $r2 = MOV32 $r1
     ST32 killed $r0, $r7, 0
-    CALL32_LITERAL @callee0, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit killed $r3, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee0, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit killed $r3, implicit-def $r7, implicit-def $r1
     $r0 = MOV32 killed $r1
     $r3 = LDI32 16
     BEQZ %bb.24, implicit $r0
@@ -110,7 +110,7 @@ body: |
 
     $r1 = LD32 $r7, 52
     $r2 = LDI32 0
-    CALL32_LITERAL @callee1, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee1, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     $r0 = MOV32 killed $r1
     $r3 = LDI32 1
     BNEZ %bb.24, implicit $r0
@@ -122,7 +122,7 @@ body: |
     $r5 = LD32 $r7, 52
     $r2 = LDI32 1
     $r1 = MOV32 $r5
-    CALL32_LITERAL @callee1, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee1, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     $r0 = SUB32 killed $r1, killed $r5
     BNEZ %bb.28, implicit $r0
 
@@ -133,7 +133,7 @@ body: |
     $r5 = LDPC %const.19
     $r1 = LDI32 3
     $r2 = MOV32 $r5
-    CALL32_LITERAL @callee1, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee1, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     $r0 = SUB32 killed $r1, $r5
     BNEZ %bb.28, implicit $r0
 
@@ -143,7 +143,7 @@ body: |
 
     $r1 = LD32 $r7, 52
     $r2 = LDI32 37
-    CALL32_LITERAL @callee1, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee1, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     $r0 = LDPC %const.20
     $r0 = SUB32 killed $r1, killed $r0
     BNEZ %bb.28, implicit $r0
@@ -154,7 +154,7 @@ body: |
 
     $r1 = LDPC %const.13
     $r2 = MOV32 $r1
-    CALL32_LITERAL @callee1, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee1, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     CMPI32 killed $r1, 1, implicit-def $r0
     BNEZ %bb.28, implicit $r0
 
@@ -164,7 +164,7 @@ body: |
 
     $r1 = LDPC %const.21
     $r2 = MOV32 $r1
-    CALL32_LITERAL @callee1, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee1, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     $r0 = LDPC %const.22
     $r0 = SUB32 killed $r1, killed $r0
     BNEZ %bb.28, implicit $r0
@@ -175,7 +175,7 @@ body: |
 
     $r1 = LDPC %const.23
     $r2 = LDPC %const.24
-    CALL32_LITERAL @callee1, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee1, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     $r0 = LDPC %const.25
     $r0 = SUB32 killed $r1, killed $r0
     BNEZ %bb.28, implicit $r0
@@ -186,7 +186,7 @@ body: |
 
     $r1 = LDPC %const.26
     $r2 = LDPC %const.27
-    CALL32_LITERAL @callee1, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee1, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     $r0 = LDPC %const.28
     $r3 = LDI32 1
     $r0 = SUB32 killed $r1, killed $r0
@@ -198,7 +198,7 @@ body: |
 
     $r1 = LD32 $r7, 20
     $r2 = LDI32 0
-    CALL32_LITERAL @callee2, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee2, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     $r0 = LDPC %const.29
     $r0 = SUB32 killed $r1, killed $r0
     BNEZ %bb.22, implicit $r0
@@ -209,7 +209,7 @@ body: |
 
     $r1 = LD32 $r7, 20
     $r2 = LDI32 1
-    CALL32_LITERAL @callee2, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee2, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     $r0 = LDPC %const.30
     $r0 = SUB32 killed $r1, killed $r0
     BNEZ %bb.22, implicit $r0
@@ -220,7 +220,7 @@ body: |
 
     $r1 = LD32 $r7, 20
     $r2 = LDI32 16
-    CALL32_LITERAL @callee2, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee2, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     $r0 = SUB32 killed $r1, $r6
     BNEZ %bb.22, implicit $r0
 
@@ -230,7 +230,7 @@ body: |
 
     $r1 = LD32 $r7, 20
     $r2 = LDI32 31
-    CALL32_LITERAL @callee2, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee2, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     $r0 = SUB32 killed $r1, killed $r5
     BNEZ %bb.22, implicit $r0
 
@@ -240,7 +240,7 @@ body: |
 
     $r1 = LD32 $r7, 20
     $r2 = LDI32 1
-    CALL32_LITERAL @callee3, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee3, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     $r0 = LDPC %const.31
     $r0 = SUB32 killed $r1, killed $r0
     BNEZ %bb.22, implicit $r0
@@ -251,7 +251,7 @@ body: |
 
     $r1 = LD32 $r7, 20
     $r2 = LDI32 16
-    CALL32_LITERAL @callee3, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee3, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     $r0 = LDPC %const.32
     $r5 = MOV32 $r0
     $r0 = SUB32 killed $r1, killed $r0
@@ -263,7 +263,7 @@ body: |
 
     $r1 = LD32 $r7, 20
     $r2 = LDI32 31
-    CALL32_LITERAL @callee3, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee3, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     CMPI32 killed $r1, 1, implicit-def $r0
     BNEZ %bb.22, implicit $r0
 
@@ -273,7 +273,7 @@ body: |
 
     $r1 = LD32 $r7, 20
     $r2 = LDI32 1
-    CALL32_LITERAL @callee4, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee4, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     $r0 = LDPC %const.33
     $r0 = SUB32 killed $r1, killed $r0
     BNEZ %bb.22, implicit $r0
@@ -284,7 +284,7 @@ body: |
 
     $r1 = LD32 $r7, 20
     $r2 = LDI32 16
-    CALL32_LITERAL @callee4, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee4, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     $r0 = LDPC %const.34
     $r0 = SUB32 killed $r1, killed $r0
     BNEZ %bb.22, implicit $r0
@@ -295,7 +295,7 @@ body: |
 
     $r1 = LD32 $r7, 20
     $r2 = LDI32 31
-    CALL32_LITERAL @callee4, csr_riscc_callpreserved, implicit-def dead $s7, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
+    CALL32_LITERAL @callee4, csr_riscc_callpreserved, implicit-def dead $s3, implicit-def dead $r0, implicit killed $r1, implicit killed $r2, implicit-def $r7, implicit-def $r1
     CMPI32 killed $r1, -1, implicit-def $r0
     BEQZ %bb.28, implicit $r0
 
@@ -319,8 +319,8 @@ body: |
     $r4 = LD32 $r7, 96
     $r0 = frame-destroy LD32 $r7, 16
     $r7 = frame-destroy ADDI32 $r7, 100
-    $s7 = frame-destroy MTS killed $r0
-    RETS implicit $s7
+    $s3 = frame-destroy MTS killed $r0
+    RETS implicit $s3
 
   bb.25:
     successors: %bb.24

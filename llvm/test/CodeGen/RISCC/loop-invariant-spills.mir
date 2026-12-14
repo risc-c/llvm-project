@@ -24,7 +24,7 @@
 # CHECK:       {{\$r3 = ADD(32)? .*\$r1}}
 # CHECK:       {{\$r2 = ADDI(32)? .*\$r2}}
 # CHECK:       bb.2.exit:
-# CHECK:       RETS implicit $s7, implicit{{.*}}$r3
+# CHECK:       RETS implicit $s3, implicit{{.*}}$r3
 
 # The same invariant web spans an outer loop with a nested inner loop.  The
 # inner reload/copy pair is removed, while the outer scalar remains carried in
@@ -49,45 +49,45 @@
 # unordered, call-free, and statically profitable.
 # CHECK-LABEL: name: store_in_loop
 # CHECK:       bb.1.loop:
-# CHECK:       {{(ST(32)?.*%stack\.0|\$s[2-6] = MTS)}}
-# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[2-6])}}
+# CHECK:       {{(ST(32)?.*%stack\.0|\$s[24-7] = MTS)}}
+# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[24-7])}}
 
 # CHECK-LABEL: name: volatile_in_loop
 # CHECK:       bb.1.loop:
-# CHECK:       {{(\$r1 = LD(32)?.*volatile load|\$r1 = MFS \$s[2-6])}}
+# CHECK:       {{(\$r1 = LD(32)?.*volatile load|\$r1 = MFS \$s[24-7])}}
 
 # CHECK-LABEL: name: call_in_loop
 # CHECK:       bb.1.loop:
 # CHECK:       CALL
-# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[2-6])}}
+# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[24-7])}}
 
 # With no copy to remove, the unconditional entry load would grow the
 # sequence, so the invariant transform must reject this loop.
 # CHECK-LABEL: name: static_growth
 # CHECK:       bb.1.loop:
-# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[2-6])}}
+# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[24-7])}}
 
 # Both original register values are live at the exit; parallel restoration is
 # deliberately not handled by the transform.
 # CHECK-LABEL: name: parallel_exit
 # CHECK:       bb.1.loop:
-# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[2-6])}}
+# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[24-7])}}
 # CHECK:       COPY
 
 # An incoming R2 value used before the forwarding copy overlaps the scalar
 # web and must not be clobbered by the entry carrier copy.
 # CHECK-LABEL: name: overlap_spare
 # CHECK:       bb.1.loop:
-# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[2-6])}}
+# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[24-7])}}
 # CHECK:       COPY
 
 # A join carrying invariant and non-invariant R1 values is not a legal
 # rename point without edge copies.
 # CHECK-LABEL: name: mixed_join
 # CHECK:       bb.1.loop:
-# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[2-6])}}
+# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[24-7])}}
 # CHECK:       COPY
-# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[2-6])}}
+# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[24-7])}}
 # CHECK:       bb.4.join:
 # CHECK:       {{\$r3 = ADD(32)?.*\$r1}}
 
@@ -100,21 +100,21 @@
 # CHECK:       bb.0.entry:
 # CHECK-NOT:   COPY
 # CHECK:       bb.1.loop:
-# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[2-6])}}
-# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[2-6])}}
+# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[24-7])}}
+# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[24-7])}}
 
 # A dead R2 definition must still not clobber the relocated scalar R1 value;
 # the after-only interference check must reject this candidate.
 # CHECK-LABEL: name: dead_def_overlap
 # CHECK:       bb.1.loop:
-# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[2-6])}}
+# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[24-7])}}
 # CHECK:       COPY
 
 # A non-growing instance remains legal under optsize: one loop load and its
 # forwarding copy are replaced by one preheader load.
 # CHECK-LABEL: name: invariant_optsize
 # CHECK:       bb.0.entry:
-# CHECK:       {{\$r1 = MFS(32)? \$s[2-6]}}
+# CHECK:       {{\$r1 = MFS(32)? \$s[24-7]}}
 # CHECK:       bb.1.loop:
 # CHECK-NOT:   %stack.0
 # CHECK-NOT:   MFS
@@ -124,7 +124,7 @@
 # An early-clobber paired result cannot overlap a relocated killed divisor.
 # CHECK-LABEL: name: early_clobber
 # CHECK:       bb.1.loop:
-# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[2-6])}}
+# CHECK:       {{(\$r1 = LD(32)?.*%stack\.0|\$r1 = MFS \$s[24-7])}}
 # CHECK:       COPY
 # CHECK:       {{MULHU(32)?}}
 
@@ -220,7 +220,7 @@ stack:
   - { id: 1, type: default, size: 2, alignment: 2 }
 body:             |
   bb.0.entry:
-    liveins: $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop
     $r0 = ADD $r4, $r5
     $r0 = ADD $r0, $r6
@@ -229,7 +229,7 @@ body:             |
     JMP8 %bb.1.loop
 
   bb.1.loop:
-    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop(0x7f000000), %bb.2.exit(0x01000000)
     ST $r1, %stack.1, 0 :: (store (s16) into %stack.1)
     $r2 = ADD $r4, $r5
@@ -243,8 +243,8 @@ body:             |
     JMP8 %bb.2.exit
 
   bb.2.exit:
-    liveins: $r3, $r4, $r5, $r6, $s7
-    RETS implicit $s7, implicit $r3
+    liveins: $r3, $r4, $r5, $r6, $s3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name:            nested_loop
@@ -257,7 +257,7 @@ stack:
   - { id: 1, type: default, size: 2, alignment: 2 }
 body:             |
   bb.0.entry:
-    liveins: $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.outer
     $r0 = ADD $r4, $r5
     $r0 = ADD $r0, $r6
@@ -265,14 +265,14 @@ body:             |
     JMP8 %bb.1.outer
 
   bb.1.outer:
-    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.2.inner
     ST $r1, %stack.1, 0 :: (store (s16) into %stack.1)
     dead $r2 = ADD $r4, $r5
     JMP8 %bb.2.inner
 
   bb.2.inner:
-    liveins: $r0, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r3, $r4, $r5, $r6, $s3
     successors: %bb.2.inner(0x7f000000), %bb.3.latch(0x01000000)
     $r1 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = COPY $r1
@@ -281,7 +281,7 @@ body:             |
     JMP8 %bb.3.latch
 
   bb.3.latch:
-    liveins: $r0, $r1, $r2, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r2, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.outer(0x7f000000), %bb.4.exit(0x01000000)
     $r1 = LD %stack.1, 0 :: (load (s16) from %stack.1)
     $r3 = ADD $r2, $r6
@@ -291,8 +291,8 @@ body:             |
     JMP8 %bb.4.exit
 
   bb.4.exit:
-    liveins: $r3, $r4, $r5, $r6, $s7
-    RETS implicit $s7, implicit $r3
+    liveins: $r3, $r4, $r5, $r6, $s3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name:            store_in_loop
@@ -304,13 +304,13 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body:             |
   bb.0.entry:
-    liveins: $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop
     $r0 = ADD $r4, $r5
     ST $r3, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop(0x7f000000), %bb.2.exit(0x01000000)
     ST $r3, %stack.0, 0 :: (store (s16) into %stack.0)
     $r1 = LD %stack.0, 0 :: (load (s16) from %stack.0)
@@ -319,8 +319,8 @@ body:             |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r1, $r3, $r4, $r5, $r6, $s7
-    RETS implicit $s7, implicit $r3
+    liveins: $r1, $r3, $r4, $r5, $r6, $s3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name:            volatile_in_loop
@@ -332,13 +332,13 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body:             |
   bb.0.entry:
-    liveins: $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop
     $r0 = ADD $r4, $r5
     ST $r3, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop(0x7f000000), %bb.2.exit(0x01000000)
     $r1 = LD %stack.0, 0 :: (volatile load (s16) from %stack.0)
     $r1 = ADDI $r1, -1
@@ -346,8 +346,8 @@ body:             |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r1, $r3, $r4, $r5, $r6, $s7
-    RETS implicit $s7, implicit $r3
+    liveins: $r1, $r3, $r4, $r5, $r6, $s3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name:            call_in_loop
@@ -360,23 +360,23 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body:             |
   bb.0.entry:
-    liveins: $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop
     $r0 = ADD $r4, $r5
     ST $r3, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop(0x7f000000), %bb.2.exit(0x01000000)
-    CALL $r3, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL $r3, csr_riscc, implicit-def $s3, implicit-def $r0
     $r1 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r1 = ADDI $r1, -1
     $r0 = MOV $r1
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r1, $r3, $r4, $r5, $r6, $s7
-    RETS implicit $s7, implicit $r3
+    liveins: $r1, $r3, $r4, $r5, $r6, $s3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name:            static_growth
@@ -388,13 +388,13 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body:             |
   bb.0.entry:
-    liveins: $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop
     $r0 = ADD $r4, $r5
     ST $r3, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop(0x7f000000), %bb.2.exit(0x01000000)
     $r1 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r1 = ADDI $r1, -1
@@ -402,8 +402,8 @@ body:             |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r1, $r3, $r4, $r5, $r6, $s7
-    RETS implicit $s7, implicit $r3
+    liveins: $r1, $r3, $r4, $r5, $r6, $s3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name:            parallel_exit
@@ -416,14 +416,14 @@ stack:
   - { id: 1, type: default, size: 2, alignment: 2 }
 body:             |
   bb.0.entry:
-    liveins: $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop
     $r0 = ADD $r4, $r5
     ST $r3, %stack.0, 0 :: (store (s16) into %stack.0)
     ST $r3, %stack.1, 0 :: (store (s16) into %stack.1)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop(0x7f000000), %bb.2.exit(0x01000000)
     $r1 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = COPY $r1
@@ -433,9 +433,9 @@ body:             |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r1, $r2, $r3, $r4, $r5, $r6, $s7
+    liveins: $r1, $r2, $r3, $r4, $r5, $r6, $s3
     $r3 = ADD $r1, $r2
-    RETS implicit $s7, implicit $r3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name:            overlap_spare
@@ -448,14 +448,14 @@ stack:
   - { id: 1, type: default, size: 2, alignment: 2 }
 body:             |
   bb.0.entry:
-    liveins: $r1, $r2, $r3, $r4, $r5, $r6, $s7
+    liveins: $r1, $r2, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop
     $r0 = ADD $r4, $r5
     ST $r3, %stack.0, 0 :: (store (s16) into %stack.0)
     ST $r3, %stack.1, 0 :: (store (s16) into %stack.1)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r2, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r2, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop(0x7f000000), %bb.2.exit(0x01000000)
     ST $r1, %stack.1, 0 :: (store (s16) into %stack.1)
     $r4 = ADD $r2, $r5
@@ -467,8 +467,8 @@ body:             |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r3, $r4, $r5, $r6, $s7
-    RETS implicit $s7, implicit $r3
+    liveins: $r3, $r4, $r5, $r6, $s3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name:            mixed_join
@@ -480,12 +480,12 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body:             |
   bb.0.entry:
-    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop
     ST $r3, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.2.alt, %bb.3.body
     $r1 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = COPY $r1
@@ -493,25 +493,25 @@ body:             |
     BNEZ %bb.2.alt, implicit $r0
     JMP8 %bb.3.body
   bb.2.alt:
-    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.4.join
     $r1 = ADDI $r1, 1
     JMP8 %bb.4.join
   bb.3.body:
-    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.4.join
     $r2 = ADD $r4, $r5
     JMP8 %bb.4.join
   bb.4.join:
-    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop(0x7f000000), %bb.5.exit(0x01000000)
     $r3 = ADD $r1, $r4
     $r0 = ADD $r4, $r5
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.5.exit
   bb.5.exit:
-    liveins: $r3, $r4, $r5, $r6, $s7
-    RETS implicit $s7, implicit $r3
+    liveins: $r3, $r4, $r5, $r6, $s3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name:            conservative_entry
@@ -523,7 +523,7 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body:             |
   bb.0.entry:
-    liveins: $r1, $r2, $r3, $r4, $r5, $r6, $s7
+    liveins: $r1, $r2, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop
     $r3 = ADD $r3, $r4
     $r4 = ADD $r4, $r5
@@ -532,7 +532,7 @@ body:             |
     ST $r3, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r2, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r2, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop(0x7f000000), %bb.2.exit(0x01000000)
     $r3 = ADD $r3, $r4
     $r4 = ADD $r4, $r5
@@ -545,8 +545,8 @@ body:             |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r2, $r3, $r4, $r5, $r6, $s7
-    RETS implicit $s7, implicit $r3
+    liveins: $r2, $r3, $r4, $r5, $r6, $s3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name:            dead_def_overlap
@@ -559,7 +559,7 @@ stack:
   - { id: 1, type: default, size: 2, alignment: 2 }
 body:             |
   bb.0.entry:
-    liveins: $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop
     $r3 = ADD $r3, $r4
     $r4 = ADD $r4, $r5
@@ -569,7 +569,7 @@ body:             |
     ST $r1, %stack.1, 0 :: (store (s16) into %stack.1)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r2, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r2, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop(0x7f000000), %bb.2.exit(0x01000000)
     ST $r1, %stack.1, 0 :: (store (s16) into %stack.1)
     $r3 = ADD $r3, $r4
@@ -586,8 +586,8 @@ body:             |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r3, $r4, $r5, $r6, $s7
-    RETS implicit $s7, implicit $r3
+    liveins: $r3, $r4, $r5, $r6, $s3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name:            invariant_optsize
@@ -599,13 +599,13 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body:             |
   bb.0.entry:
-    liveins: $r3, $r4, $r5, $r6, $s7
+    liveins: $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop
     $r0 = ADD $r4, $r5
     ST $r3, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop(0x7f000000), %bb.2.exit(0x01000000)
     $r1 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = COPY $r1
@@ -614,8 +614,8 @@ body:             |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r3, $r4, $r5, $r6, $s7
-    RETS implicit $s7, implicit $r3
+    liveins: $r3, $r4, $r5, $r6, $s3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name:            early_clobber
@@ -628,7 +628,7 @@ stack:
   - { id: 1, type: default, size: 2, alignment: 2 }
 body:             |
   bb.0.entry:
-    liveins: $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop
     $r0 = ADD $r4, $r5
     $r3 = ADD $r3, $r4
@@ -639,7 +639,7 @@ body:             |
     ST $r1, %stack.1, 0 :: (store (s16) into %stack.1)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r3, $r4, $r5, $r6, $s3
     successors: %bb.1.loop(0x7f000000), %bb.2.exit(0x01000000)
     ST $r1, %stack.1, 0 :: (store (s16) into %stack.1)
     $r3 = ADD $r3, $r4
@@ -656,6 +656,6 @@ body:             |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r3, $r4, $r5, $r6, $s7
-    RETS implicit $s7, implicit $r3
+    liveins: $r3, $r4, $r5, $r6, $s3
+    RETS implicit $s3, implicit $r3
 ...

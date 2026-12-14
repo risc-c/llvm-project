@@ -15,7 +15,7 @@ define i32 @small_frame() {
 ; UNSCHEDULED-LABEL: small_frame:
 ; UNSCHEDULED:       ld r0, [r7 + 0]
 ; UNSCHEDULED-NEXT:  addi r7, 20
-; UNSCHEDULED-NEXT:  mts s7, r0
+; UNSCHEDULED-NEXT:  mts s3, r0
   %buf = alloca [4 x i32], align 4
   call void @use(ptr %buf)
   %x = load i32, ptr %buf
@@ -24,7 +24,7 @@ define i32 @small_frame() {
 
 ; A large adjustment initially uses r0 as scratch. Scheduling renames that
 ; scratch, so the late cleanup can also remove this return's S-register copy.
-; At O0, without renaming, the link must still be preserved in S7.
+; At O0, without renaming, the link must still be preserved in S3.
 define i32 @large_frame() {
 ; CHECK-LABEL: large_frame:
 ; CHECK:       ld r0, [r7 + 4]
@@ -33,7 +33,7 @@ define i32 @large_frame() {
 ; CHECK-NEXT:  jalr s0, r0
 ; UNSCHEDULED-LABEL: large_frame:
 ; UNSCHEDULED:       ld r0, [r7 + 4]
-; UNSCHEDULED-NEXT:  mts s7, r0
+; UNSCHEDULED-NEXT:  mts s3, r0
 ; UNSCHEDULED-NEXT:  ldpc r0,
 ; UNSCHEDULED-NEXT:  add r7, r7, r0
   %buf = alloca [256 x i32], align 4

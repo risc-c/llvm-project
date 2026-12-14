@@ -75,17 +75,17 @@ constants:
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     $r1 = LDPC %const.0
     BNEZ %bb.2, implicit $r0
     JMP8 %bb.1
   bb.1:
-    liveins: $r1, $s7
-    RETS implicit $s7, implicit $r1
+    liveins: $r1, $s3
+    RETS implicit $s3, implicit $r1
   bb.2:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: speed
@@ -97,17 +97,17 @@ constants:
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     $r1 = LDPC %const.0
     BNEZ %bb.2, implicit $r0
     JMP8 %bb.1
   bb.1:
-    liveins: $r1, $s7
-    RETS implicit $s7, implicit $r1
+    liveins: $r1, $s3
+    RETS implicit $s3, implicit $r1
   bb.2:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: empty_inline_asm
@@ -119,18 +119,18 @@ constants:
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     $r1 = LDPC %const.0
     BNEZ %bb.2, implicit $r0
     JMP8 %bb.1
   bb.1:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     INLINEASM &"", 25
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
   bb.2:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: opaque_layout
@@ -142,18 +142,18 @@ constants:
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     $r1 = LDPC %const.0
     BNEZ %bb.2, implicit $r0
     JMP8 %bb.1
   bb.1:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     INLINEASM &".space 0", 1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
   bb.2:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: distant_aligned_block
@@ -166,15 +166,15 @@ constants:
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     $r1 = LDPC %const.0
     BNEZ %bb.2, implicit $r0
     JMP8 %bb.1
   bb.1:
-    liveins: $r1, $s7
-    RETS implicit $s7, implicit $r1
+    liveins: $r1, $s3
+    RETS implicit $s3, implicit $r1
   bb.2 (align 4096):
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...

@@ -87,13 +87,13 @@ name: low_pressure
 tracksRegLiveness: true
 body: |
   bb.0.entry:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     %0:gpr = COPY $r1
     %1:gpr = COPY $r2
     %2:gpr = LDI 0
     JMP8 %bb.1
   bb.1.loop:
-    liveins: $s7
+    liveins: $s3
     %3:gpr = PHI %2, %bb.0, %5, %bb.1
     %4:gpr = ADD %0, %3
     ST %4, %1, 0
@@ -102,15 +102,15 @@ body: |
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.2
   bb.2.exit:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: non_add_use
 tracksRegLiveness: true
 body: |
   bb.0.entry:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     %0:gpr = COPY $r1
     %1:gpr = COPY $r2
     %2:gpr = LDI 0
@@ -123,7 +123,7 @@ body: |
     %14:gpr = LDI 8
     JMP8 %bb.1
   bb.1.loop:
-    liveins: $s7
+    liveins: $s3
     %3:gpr = PHI %2, %bb.0, %7, %bb.1
     %4:gpr = ADD %0, %3
     %6:gpr = XOR %0, %3
@@ -141,17 +141,17 @@ body: |
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.2
   bb.2.exit:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: caller_saved_busy
 tracksRegLiveness: true
 body: |
   bb.0.entry:
-    liveins: $r1, $r2, $s2, $s3, $s4, $s7
+    liveins: $r1, $r2, $s2, $s7, $s4, $s3
     $r0 = MFS $s2
-    $r0 = MFS $s3
+    $r0 = MFS $s7
     $r0 = MFS $s4
     %0:gpr = COPY $r1
     %1:gpr = COPY $r2
@@ -165,7 +165,7 @@ body: |
     %14:gpr = LDI 8
     JMP8 %bb.1
   bb.1.loop:
-    liveins: $s2, $s3, $s4, $s7
+    liveins: $s2, $s7, $s4, $s3
     %3:gpr = PHI %2, %bb.0, %7, %bb.1
     %4:gpr = ADD %0, %3
     ST %4, %1, 0
@@ -181,21 +181,21 @@ body: |
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.2
   bb.2.exit:
-    liveins: $s2, $s3, $s4, $s7
+    liveins: $s2, $s7, $s4, $s3
     $r0 = MFS $s2
     ST $r0, %1, 0
-    $r0 = MFS $s3
+    $r0 = MFS $s7
     ST $r0, %1, 2
     $r0 = MFS $s4
     ST $r0, %1, 4
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: optsize
 tracksRegLiveness: true
 body: |
   bb.0.entry:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     %0:gpr = COPY $r1
     %1:gpr = COPY $r2
     %2:gpr = LDI 0
@@ -208,7 +208,7 @@ body: |
     %14:gpr = LDI 8
     JMP8 %bb.1
   bb.1.loop:
-    liveins: $s7
+    liveins: $s3
     %3:gpr = PHI %2, %bb.0, %7, %bb.1
     %4:gpr = ADD %0, %3
     ST %4, %1, 0
@@ -224,15 +224,15 @@ body: |
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.2
   bb.2.exit:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: minsize
 tracksRegLiveness: true
 body: |
   bb.0.entry:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     %0:gpr = COPY $r1
     %1:gpr = COPY $r2
     %2:gpr = LDI 0
@@ -245,7 +245,7 @@ body: |
     %14:gpr = LDI 8
     JMP8 %bb.1
   bb.1.loop:
-    liveins: $s7
+    liveins: $s3
     %3:gpr = PHI %2, %bb.0, %7, %bb.1
     %4:gpr = ADD %0, %3
     ST %4, %1, 0
@@ -261,6 +261,6 @@ body: |
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.2
   bb.2.exit:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...

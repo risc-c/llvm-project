@@ -118,16 +118,16 @@ define i64 @u_fitting_constant(i32 %a) {
 ; FULL-LABEL: u_fitting_constant:
 ; FULL-NOT:   __riscc_umulwide
 ; FULL-NOT:   __riscc_smulwide
-; FULL:       ret s7
+; FULL:       ret s3
 ; MDU-LABEL:  u_fitting_constant:
 ; MDU-NOT:    __riscc_umulwide
 ; MDU-NOT:    __riscc_smulwide
 ; MIN-LABEL:  u_fitting_constant:
 ; MIN-NOT:    __muldi3
-; MIN:        ret s7
+; MIN:        ret s3
 ; SYS-LABEL:  u_fitting_constant:
 ; SYS-NOT:    __muldi3
-; SYS:        ret s7
+; SYS:        ret s3
   %za = zext i32 %a to i64
   %p = mul i64 %za, 4294967295
   ret i64 %p
@@ -137,7 +137,7 @@ define i64 @s_fitting_constant(i32 %a) {
 ; FULL-LABEL: s_fitting_constant:
 ; FULL-NOT:   __riscc_umulwide
 ; FULL-NOT:   __riscc_smulwide
-; FULL:       ret s7
+; FULL:       ret s3
 ; MDU-LABEL:  s_fitting_constant:
 ; MDU-NOT:    __riscc_umulwide
 ; MDU-NOT:    __riscc_smulwide

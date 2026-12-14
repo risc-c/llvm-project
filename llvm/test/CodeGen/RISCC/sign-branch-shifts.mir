@@ -119,7 +119,7 @@ noVRegs: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r1, $r3, $s7
+    liveins: $r1, $r3, $s3
     $r0 = SLLI{suffix} $r1, {step}''')
     src = '$r1' if name == 'different_source' else '$r0'
     print(f'    $r0 = SRAI{suffix} {src}, {step}')
@@ -142,6 +142,6 @@ body: |
                 (i == 2 and name == 'live_taken'))
         result = '$r0' if live else '$r2' if name in ('interleaved', 'observed_between') else ''
         print(f'  bb.{i}:')
-        print('    liveins: $s7' + (f', {result}' if result else ''))
-        print('    RETS implicit $s7' + (f', implicit {result}' if result else ''))
+        print('    liveins: $s3' + (f', {result}' if result else ''))
+        print('    RETS implicit $s3' + (f', implicit {result}' if result else ''))
     print('...')

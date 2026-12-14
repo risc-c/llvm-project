@@ -22,7 +22,7 @@
 # PEI-LABEL: name: r0_livein_save
 # PEI:       bb.0:
 # PEI:       $r7 = frame-setup ADDI $r7, -2
-# PEI:       $r0 = frame-setup MFS $s7
+# PEI:       $r0 = frame-setup MFS $s3
 # PEI:       frame-setup ST killed $r0, $r7, 0
 # PEI:       bb.1:
 # PEI:       CALL16 @callee
@@ -48,18 +48,18 @@ frameInfo:
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     CMPI $r1, 0, implicit-def $r0
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.2
   bb.1:
-    liveins: $r0, $r1, $s7
+    liveins: $r0, $r1, $s3
     $r1 = COPY $r0
-    CALL16 @callee, csr_riscc, implicit-def $s7, implicit-def $r0
-    RETS implicit $s7
+    CALL16 @callee, csr_riscc, implicit-def $s3, implicit-def $r0
+    RETS implicit $s3
   bb.2:
-    liveins: $r1, $s7
-    RETS implicit $s7
+    liveins: $r1, $s3
+    RETS implicit $s3
 ...
 
 ---
@@ -72,14 +72,14 @@ frameInfo:
 body: |
   bb.0:
     successors: %bb.1
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     JMP8 %bb.1
   bb.1:
     successors: %bb.3
-    liveins: $r1, $s7
-    CALL16 @callee, csr_riscc, implicit-def $s7, implicit-def $r0
+    liveins: $r1, $s3
+    CALL16 @callee, csr_riscc, implicit-def $s3, implicit-def $r0
     JMP8 %bb.3
   bb.3:
-    liveins: $r1, $s7
-    RETS implicit $s7
+    liveins: $r1, $s3
+    RETS implicit $s3
 ...

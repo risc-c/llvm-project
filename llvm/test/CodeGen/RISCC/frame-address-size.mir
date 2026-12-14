@@ -23,17 +23,17 @@ stack:
 body: |
   bb.0:
     successors: %bb.2
-    liveins: $r0, $r1, $r2, $r3, $r4, $r5, $r6, $s7
+    liveins: $r0, $r1, $r2, $r3, $r4, $r5, $r6, $s3
     JMP8 %bb.2
   bb.1:
-    liveins: $s7
+    liveins: $s3
 """)
 for _ in range(70):
     print("    $r1 = FRAMEADDR32 %stack.0, 0")
     print("    ST32 killed $r1, $r7, 0")
-print("""    RETS implicit $s7
+print("""    RETS implicit $s3
   bb.2:
-    liveins: $r0, $r1, $r2, $r3, $r4, $r5, $r6, $s7
-    RETS implicit $s7, implicit $r0, implicit $r1, implicit $r2, implicit $r3, implicit $r4, implicit $r5, implicit $r6
+    liveins: $r0, $r1, $r2, $r3, $r4, $r5, $r6, $s3
+    RETS implicit $s3, implicit $r0, implicit $r1, implicit $r2, implicit $r3, implicit $r4, implicit $r5, implicit $r6
 ...
 """)

@@ -47,20 +47,20 @@
 ; ASM-NOT: ld
 ; ASM: mul r{{[0-6]}}, r3, r4
 ; ASM-NOT: mfs
-; ASM: ret s3
+; ASM: ret s7
 ; ASM-LABEL: six:
 ; ASM-NOT: mts
 ; ASM-NOT: ld
 ; ASM: st r4, [r3 + 0]
 ; ASM: st r6, [r5 + 0]
 ; ASM-NOT: mfs
-; ASM: ret s3
+; ASM: ret s7
 
 ; A public caller cannot tail-jump with R4..R6 arguments: its epilogue could
 ; restore their incoming public-ABI values over the newly prepared arguments.
 ; ASM-LABEL: call_six:
-; ASM: {{jall|jalr}} s3,
-; ASM: ret s7
+; ASM: {{jall|jalr}} s7,
+; ASM: ret s3
 
 ; Nano retains R6 for its link; the sixth argument remains on the stack.
 ; NANO-LABEL: six:

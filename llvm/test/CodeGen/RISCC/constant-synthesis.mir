@@ -79,9 +79,9 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: minus_128
@@ -92,9 +92,9 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: minus_129
@@ -105,9 +105,9 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: plus_256
@@ -118,9 +118,9 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: plus_382
@@ -131,9 +131,9 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: plus_383
@@ -144,9 +144,9 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: shift_one
@@ -157,9 +157,9 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: shift_eight
@@ -170,9 +170,9 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: shared
@@ -183,11 +183,11 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r1 = LD32 $r1, 0 :: (load (s32))
     $r2 = LDPC %const.0 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: symbolic
@@ -198,9 +198,9 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: offset
@@ -211,9 +211,9 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 + 4 :: (load (s32) from constant-pool + 4)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: ordered
@@ -224,9 +224,9 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (volatile load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: speed
@@ -237,7 +237,7 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...

@@ -14,8 +14,8 @@
 # CHECK-NOT: DIVU32
 # CHECK-NOT: SEXT
 # CHECK: $r2 = MFS $s2
-# CHECK-NEXT: $s3 = MTS $r2
-# CHECK-NEXT: RETS implicit $s7
+# CHECK-NEXT: $s7 = MTS $r2
+# CHECK-NEXT: RETS implicit $s3
 
 # Literal loads introduced by extension expansion are known constant-pool
 # accesses, so the scheduler need not treat them as arbitrary memory reads.
@@ -32,7 +32,7 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $s2, $s7
+    liveins: $s2, $s3
     $r1 = LDI32 11
     $r2 = LDI32 3
     early-clobber $r3, $r1 = MULHU32 $r1, $r2
@@ -40,7 +40,7 @@ body: |
     $r1 = SEXT8_RC32 $r1
     $r1 = SEXT16_RC32 $r1, implicit-def $r0
     $r2 = MFS $s2
-    $s3 = MTS $r2
+    $s7 = MTS $r2
     $r4 = MFS $s2
-    RETS implicit $s7
+    RETS implicit $s3
 ...

@@ -65,11 +65,11 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r2 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: literal_after_add
@@ -83,11 +83,11 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r1 = ADDI32 $r1, 1
     $r1 = LDPC %const.1 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: literal_clobber
@@ -98,11 +98,11 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r1 = LD32 $r1, 0 :: (load (s32))
     $r2 = LDPC %const.0 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: different_literals
@@ -116,10 +116,10 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r2 = LDPC %const.1 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: symbol_literal
@@ -130,10 +130,10 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r2 = LDPC %const.0 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: offset_literal
@@ -144,10 +144,10 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r2 = LDPC %const.0 + 4 :: (load (s32) from constant-pool + 4)
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: ordered_literal
@@ -158,10 +158,10 @@ constants:
     alignment: 4
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r2 = LDPC %const.0 :: (volatile load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: preserved_literal
@@ -174,7 +174,7 @@ body: |
   bb.0:
     liveins: $r1
     $r4 = LDPC %const.0 :: (load (s32) from constant-pool)
-    CALL32 $r1, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL32 $r1, csr_riscc, implicit-def $s3, implicit-def $r0
     $r4 = LDPC %const.0 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r4
+    RETS implicit $s3, implicit $r4
 ...

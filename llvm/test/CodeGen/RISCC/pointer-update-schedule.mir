@@ -42,12 +42,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r2 = LD32 $r1, 28 :: (volatile load (s32))
     $r2 = ADDI32 killed $r2, 1
     ST32 killed $r2, $r1, 28 :: (volatile store (s32))
     $r1 = ADDI32 $r1, 32
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: store_pointer
@@ -55,11 +55,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r2 = LD32 $r1, 0 :: (volatile load (s32))
     ST32 $r1, $r1, 0 :: (volatile store (s32))
     $r1 = ADDI32 $r1, 4
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: offset_limit
@@ -67,12 +67,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r2 = LD32 $r1, -256 :: (volatile load (s32))
     $r2 = ADDI32 killed $r2, 1
     ST32 killed $r2, $r1, -256 :: (volatile store (s32))
     $r1 = ADDI32 $r1, 4
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: observe_pointer
@@ -80,12 +80,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r2 = LD32 $r1, 0 :: (volatile load (s32))
     STB $r2, $r1 :: (volatile store (s8))
     ST32 killed $r2, $r1, 0 :: (volatile store (s32))
     $r1 = ADDI32 $r1, 4
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 
 #--- rc16.mir
@@ -95,10 +95,10 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r2 = LD $r1, 14 :: (volatile load (s16))
     $r2 = ADDI killed $r2, 1
     ST killed $r2, $r1, 14 :: (volatile store (s16))
     $r1 = ADDI $r1, 16
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...

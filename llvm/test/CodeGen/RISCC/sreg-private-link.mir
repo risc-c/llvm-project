@@ -61,16 +61,16 @@ body:             |
     JMP8 %bb.2.exit
 
   bb.2.exit:
-    liveins: $r1, $s3
-    LINK_S3_RET implicit $s3, implicit $r1
+    liveins: $r1, $s7
+    LINK_S7_RET implicit $s7, implicit $r1
 
 # CHECK-LABEL: name: private_hot
-# CHECK: $s7 = MTS $r1
-# CHECK: $r1 = MFS $s7
+# CHECK: $s3 = MTS $r1
+# CHECK: $r1 = MFS $s3
 # CHECK-NOT: frame-setup MFS $s5
 # CHECK-NOT: frame-setup MTS $s5
 # CHECK-NOT: frame-setup ST{{(32)?}} {{.*}}$s5
-# CHECK: LINK_S3_RET implicit $s3, implicit $r1
+# CHECK: LINK_S7_RET implicit $s7, implicit $r1
 
 ---
 name:            public_noreturn
@@ -84,10 +84,10 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body:             |
   bb.0.entry:
-    liveins: $s2, $s3, $s4
+    liveins: $s2, $s7, $s4
     successors: %bb.1.loop
     $r0 = MFS $s2
-    $r0 = MFS $s3
+    $r0 = MFS $s7
     $r0 = MFS $s4
     JMP8 %bb.1.loop
 
@@ -103,9 +103,9 @@ body:             |
 
 # CHECK-LABEL: name: public_noreturn
 # CHECK-NOT: frame-setup
-# CHECK-NOT: frame-setup MFS $s7
-# CHECK-NOT: frame-setup MTS $s7
-# CHECK-NOT: frame-setup ST{{(32)?}} {{.*}}$s7
+# CHECK-NOT: frame-setup MFS $s3
+# CHECK-NOT: frame-setup MTS $s3
+# CHECK-NOT: frame-setup ST{{(32)?}} {{.*}}$s3
 # CHECK: CALL{{16|32_LITERAL}} @external, csr_riscc
-# CHECK: $s7 = MTS{{.*}}$r1
-# CHECK: $r1 = MFS $s7
+# CHECK: $s3 = MTS{{.*}}$r1
+# CHECK: $r1 = MFS $s3

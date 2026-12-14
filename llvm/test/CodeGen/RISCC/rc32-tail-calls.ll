@@ -46,10 +46,10 @@ define i32 @call_then_tail(i32 %value) {
 ; LONG-LABEL: call_then_tail:
 ; LONG-DAG:   ldpc r0, [[CALLED:.Ltmp[0-9]+]]
 ; SYS-DAG:    .reloc {{.*}}, R_RISCC_RELAX_CALL, [[CALLED]]
-; LONG-NEXT:  jalr s7, r0
+; LONG-NEXT:  jalr s3, r0
 ; LONG:       ld r0, [r7 + 0]
 ; LONG-NEXT:  addi r7, 4
-; LONG-NEXT:  mts s7, r0
+; LONG-NEXT:  mts s3, r0
 ; LONG-DAG:   ldpc r0, [[TAILED:.Ltmp[0-9]+]]
 ; SYS-DAG:    .reloc {{.*}}, R_RISCC_RELAX_TAIL, [[TAILED]]
 ; LONG-NEXT:  jalr s0, r0
@@ -80,13 +80,13 @@ define i32 @callee_saved_tail(i32 %value) {
 
 ; The backend emits internal functions before externally visible ones.
 ; LONG:       local_callee:
-; LONG:       ret s3
-; LONG-NOT:   ret s7
+; LONG:       ret s7
+; LONG-NOT:   ret s3
 define i32 @local_call(i32 %value) {
 ; LONG-LABEL: local_call:
 ; LONG-DAG:   ldpc r0, [[LOCAL:.Ltmp[0-9]+]]
 ; SYS-DAG:    .reloc {{.*}}, R_RISCC_RELAX_CALL, [[LOCAL]]
-; LONG:       jalr s3, r0
+; LONG:       jalr s7, r0
 ; LONG:       [[LOCAL]]:
 ; LONG-NEXT:  .long call_target(local_callee)
   %result = call i32 @local_callee(i32 %value)

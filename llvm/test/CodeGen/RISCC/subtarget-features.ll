@@ -21,7 +21,7 @@
 ; CHECK:       jalr s0, r0
 ; CHECK-LABEL: hard_mul:
 ; CHECK:       mul {{r[0-7]}}
-; CHECK-NEXT:  ret s7
+; CHECK-NEXT:  ret s3
 ; CHECK-LABEL: min_mul:
 ; CHECK-NOT:   mul {{r[0-7]}}
 ; CHECK:       __mulhi3

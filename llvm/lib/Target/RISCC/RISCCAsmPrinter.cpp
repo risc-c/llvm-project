@@ -202,13 +202,13 @@ public:
     }
     if (MI->getOpcode() == RISCC::CALL32_LITERAL ||
         MI->getOpcode() == RISCC::TAIL32_LITERAL ||
-        MI->getOpcode() == RISCC::LINK_S3_CALL32_LITERAL ||
-        MI->getOpcode() == RISCC::LINK_S3_TAIL32_LITERAL) {
+        MI->getOpcode() == RISCC::LINK_S7_CALL32_LITERAL ||
+        MI->getOpcode() == RISCC::LINK_S7_TAIL32_LITERAL) {
       RISCC_MC::verifyInstructionPredicates(
           MI->getOpcode(), getSubtargetInfo().getFeatureBits());
-      emitLiteralCall(MI, MI->getOpcode() == RISCC::CALL32_LITERAL ? RISCC::S7
-                          : MI->getOpcode() == RISCC::LINK_S3_CALL32_LITERAL
-                              ? RISCC::S3
+      emitLiteralCall(MI, MI->getOpcode() == RISCC::CALL32_LITERAL ? RISCC::S3
+                          : MI->getOpcode() == RISCC::LINK_S7_CALL32_LITERAL
+                              ? RISCC::S7
                               : RISCC::S0);
       return;
     }
@@ -234,7 +234,7 @@ public:
     default:
       break;
     case RISCC::RETS:
-      EmitToStreamer(*OutStreamer, MCInstBuilder(RISCC::RET).addReg(RISCC::S7));
+      EmitToStreamer(*OutStreamer, MCInstBuilder(RISCC::RET).addReg(RISCC::S3));
       return;
     case RISCC::RET_REG:
       EmitToStreamer(*OutStreamer, MCInstBuilder(RISCC::JALR)
@@ -246,18 +246,18 @@ public:
                                        .addReg(RISCC::R0)
                                        .addOperand(Out.getOperand(0)));
       return;
-    case RISCC::LINK_S3_RET:
-      EmitToStreamer(*OutStreamer, MCInstBuilder(RISCC::RET).addReg(RISCC::S3));
+    case RISCC::LINK_S7_RET:
+      EmitToStreamer(*OutStreamer, MCInstBuilder(RISCC::RET).addReg(RISCC::S7));
       return;
     case RISCC::CALL:
     case RISCC::CALL32:
     case RISCC::CALL_MIN:
-      Link = RISCC::S7;
+      Link = RISCC::S3;
       break;
     case RISCC::TAIL_REG:
     case RISCC::TAIL32:
     case RISCC::TAIL_MIN:
-    case RISCC::LINK_S3_TAIL_MIN:
+    case RISCC::LINK_S7_TAIL_MIN:
       Link = RISCC::S0;
       break;
     case RISCC::CALL_NANO_REG:
@@ -270,17 +270,17 @@ public:
       Link = RISCC::R0;
       TransferOpcode = RISCC::JALR_NANO;
       break;
-    case RISCC::LINK_S3_CALL_MIN:
-      Link = RISCC::S3;
+    case RISCC::LINK_S7_CALL_MIN:
+      Link = RISCC::S7;
       break;
     case RISCC::CALL16:
     case RISCC::TAIL16:
-    case RISCC::LINK_S3_CALL16:
-    case RISCC::LINK_S3_TAIL16:
+    case RISCC::LINK_S7_CALL16:
+    case RISCC::LINK_S7_TAIL16:
       EmitToStreamer(*OutStreamer,
                      MCInstBuilder(RISCC::JAL16)
-                         .addReg(Opcode == RISCC::CALL16           ? RISCC::S7
-                                 : Opcode == RISCC::LINK_S3_CALL16 ? RISCC::S3
+                         .addReg(Opcode == RISCC::CALL16           ? RISCC::S3
+                                 : Opcode == RISCC::LINK_S7_CALL16 ? RISCC::S7
                                                                    : RISCC::S0)
                          .addOperand(Out.getOperand(0)));
       return;

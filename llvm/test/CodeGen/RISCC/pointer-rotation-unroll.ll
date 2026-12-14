@@ -31,7 +31,7 @@ target datalayout = "e-m:e-p:32:32-i8:8-i16:16-i32:32-i64:32-n8:16:32-S32"
 ; ASM-LABEL: volatile_reverse:
 ; ASM: st {{.*}}
 ; ASM-NOT: st {{.*}}
-; ASM: ret s7
+; ASM: ret s3
 ; SIZE-LABEL: reverse:
 ; SIZE: st {{.*}}
 ; SIZE-NOT: st {{.*}}

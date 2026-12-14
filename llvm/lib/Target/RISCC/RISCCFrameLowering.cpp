@@ -148,15 +148,15 @@ void RISCCFrameLowering::emitEpilogue(MachineFunction &MF,
   const auto &FuncInfo = *MF.getInfo<RISCCMachineFunctionInfo>();
   int FI = FuncInfo.getLRSpillFI();
   MCRegister LRSave = FuncInfo.getLRSaveReg();
-  // Mainline code may tail-call between public S7 and private S3 conventions.
+  // Mainline code may tail-call between public S3 and private S7 conventions.
   // LowerCall already emitted the link copy before this epilogue. Feed that
   // copy from our saved address, rather than a link overwritten by a call.
-  bool PrivateTail = I->getOpcode() == RISCC::LINK_S3_TAIL16 ||
-                     I->getOpcode() == RISCC::LINK_S3_TAIL_MIN ||
-                     I->getOpcode() == RISCC::LINK_S3_TAIL32_LITERAL;
+  bool PrivateTail = I->getOpcode() == RISCC::LINK_S7_TAIL16 ||
+                     I->getOpcode() == RISCC::LINK_S7_TAIL_MIN ||
+                     I->getOpcode() == RISCC::LINK_S7_TAIL32_LITERAL;
   bool ChangesLink =
       I->isCall() && I->isReturn() && !STI.isNano() &&
-      FuncInfo.getReturnAddressReg() != (PrivateTail ? RISCC::S3 : RISCC::S7);
+      FuncInfo.getReturnAddressReg() != (PrivateTail ? RISCC::S7 : RISCC::S3);
   if (ChangesLink && (FI >= 0 || LRSave)) {
     auto Copy = I;
     while (Copy != MBB.begin()) {
@@ -186,7 +186,7 @@ void RISCCFrameLowering::emitEpilogue(MachineFunction &MF,
   // A normal return can use the saved address directly. Tail calls still
   // need the incoming link restored for the callee's calling convention.
   if (LRSave &&
-      (I->getOpcode() == RISCC::RETS || I->getOpcode() == RISCC::LINK_S3_RET)) {
+      (I->getOpcode() == RISCC::RETS || I->getOpcode() == RISCC::LINK_S7_RET)) {
     auto Ret = BuildMI(MBB, I, DL, TII.get(RISCC::RET)).addReg(LRSave);
     for (const MachineOperand &MO : I->implicit_operands())
       if (!MO.isReg() || MO.getReg() != FuncInfo.getReturnAddressReg())
@@ -382,8 +382,8 @@ void RISCCFrameLowering::processFunctionBeforeFrameFinalized(
         case RISCC::LDPC_BRANCH:
         case RISCC::CALL32_LITERAL:
         case RISCC::TAIL32_LITERAL:
-        case RISCC::LINK_S3_CALL32_LITERAL:
-        case RISCC::LINK_S3_TAIL32_LITERAL:
+        case RISCC::LINK_S7_CALL32_LITERAL:
+        case RISCC::LINK_S7_TAIL32_LITERAL:
         case RISCC::FRAMEADDR32:
           // A large frame address introduces an LDPC during FI elimination.
           // Count its potential pool as well, before deciding whether branch

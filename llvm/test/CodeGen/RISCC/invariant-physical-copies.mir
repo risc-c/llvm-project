@@ -107,11 +107,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop, %bb.2.exit
     $r2 = MOV32 $r1
     $r3 = LD32 $r4, 0 :: (load (s32))
@@ -119,8 +119,8 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r1, $r2, $s7
-    RETS implicit $s7, implicit $r2
+    liveins: $r1, $r2, $s3
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: hoist_multiple_loops
@@ -128,11 +128,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop1
     JMP8 %bb.1.loop1
   bb.1.loop1:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop1, %bb.3.middle
     $r2 = MOV32 $r1
     $r3 = LD32 $r4, 0 :: (load (s32))
@@ -140,11 +140,11 @@ body: |
     BNEZ %bb.1.loop1, implicit $r0
     JMP8 %bb.3.middle
   bb.3.middle:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.4.loop2
     JMP8 %bb.4.loop2
   bb.4.loop2:
-    liveins: $r0, $r1, $r4, $r5, $s7
+    liveins: $r0, $r1, $r4, $r5, $s3
     successors: %bb.4.loop2, %bb.5.exit
     $r5 = MOV32 $r1
     $r6 = LD32 $r4, 4 :: (load (s32))
@@ -152,8 +152,8 @@ body: |
     BNEZ %bb.4.loop2, implicit $r0
     JMP8 %bb.5.exit
   bb.5.exit:
-    liveins: $r1, $r2, $r5, $s7
-    RETS implicit $s7, implicit $r2, implicit $r5
+    liveins: $r1, $r2, $r5, $s3
+    RETS implicit $s3, implicit $r2, implicit $r5
 ...
 ---
 name: no_source_clobber
@@ -161,11 +161,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop, %bb.2.exit
     $r2 = MOV32 $r1
     $r3 = LD32 $r4, 0 :: (load (s32))
@@ -174,8 +174,8 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r2, $s7
-    RETS implicit $s7, implicit $r2
+    liveins: $r2, $s3
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: no_dest_clobber
@@ -183,11 +183,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop, %bb.2.exit
     $r2 = MOV32 $r1
     $r3 = LD32 $r4, 0 :: (load (s32))
@@ -196,8 +196,8 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r2, $s7
-    RETS implicit $s7, implicit $r2
+    liveins: $r2, $s3
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: no_source_used_before_op
@@ -205,11 +205,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop, %bb.2.exit
     $r2 = MOV32 $r1
     $r3 = LD32 $r4, 0 :: (load (s32))
@@ -218,8 +218,8 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r2, $s7
-    RETS implicit $s7, implicit $r2
+    liveins: $r2, $s3
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: no_call
@@ -227,23 +227,23 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $r4, $r6, $s7
+    liveins: $r0, $r1, $r4, $r6, $s3
     successors: %bb.1.loop
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r4, $r6, $s7
+    liveins: $r0, $r1, $r4, $r6, $s3
     successors: %bb.1.loop, %bb.2.exit
     $r2 = MOV32 $r1
     $r3 = LD32 $r4, 0 :: (load (s32))
-    CALL32 $r6, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL32 $r6, csr_riscc, implicit-def $s3, implicit-def $r0
     $r1 = LDI32 7
     $r2 = MOV32 $r1
     $r2 = ANDI32 $r2, 255
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r2, $s7
-    RETS implicit $s7, implicit $r2
+    liveins: $r2, $s3
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: no_other_successor_live_dst
@@ -251,12 +251,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $r4, $r2, $s7
+    liveins: $r0, $r1, $r4, $r2, $s3
     successors: %bb.1.loop, %bb.3.alt
     BNEZ %bb.3.alt, implicit $r0
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop, %bb.2.exit
     $r2 = MOV32 $r1
     $r3 = LD32 $r4, 0 :: (load (s32))
@@ -264,11 +264,11 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r2, $s7
-    RETS implicit $s7, implicit $r2
+    liveins: $r2, $s3
+    RETS implicit $s3, implicit $r2
   bb.3.alt:
-    liveins: $r2, $s7
-    RETS implicit $s7, implicit $r2
+    liveins: $r2, $s3
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: no_branch_r0_hazard
@@ -276,12 +276,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop, %bb.2.exit
     BNEZ %bb.2.exit, implicit $r0
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $r1, $r4, $s7
+    liveins: $r0, $r1, $r4, $s3
     successors: %bb.1.loop, %bb.2.exit
     $r0 = MOV32 $r1
     $r3 = LD32 $r4, 0 :: (load (s32))
@@ -289,6 +289,6 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $r0, $s7
-    RETS implicit $s7, implicit $r0
+    liveins: $r0, $s3
+    RETS implicit $s3, implicit $r0
 ...

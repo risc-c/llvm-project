@@ -7,7 +7,7 @@
 ; RC16-LABEL: mask16:
 ; RC16: sltu
 ; RC16-NEXT: addi {{r[0-6]}}, -1
-; RC16-NEXT: ret s7
+; RC16-NEXT: ret s3
 define i16 @mask16(i16 %a, i16 %b) {
   %c = icmp eq i16 %a, %b
   %z = zext i1 %c to i16
@@ -18,7 +18,7 @@ define i16 @mask16(i16 %a, i16 %b) {
 ; RC32-LABEL: mask32:
 ; RC32: sltu
 ; RC32-NEXT: addi {{r[0-6]}}, -1
-; RC32-NEXT: ret s7
+; RC32-NEXT: ret s3
 define i32 @mask32(i32 %a, i32 %b) {
   %c = icmp eq i32 %a, %b
   %z = zext i1 %c to i32
@@ -30,7 +30,7 @@ define i32 @mask32(i32 %a, i32 %b) {
 ; RC32-LABEL: not_equal:
 ; RC32: sltu
 ; RC32-NEXT: sub
-; RC32-NEXT: ret s7
+; RC32-NEXT: ret s3
 define i32 @not_equal(i32 %a, i32 %b) {
   %c = icmp ne i32 %a, %b
   %z = zext i1 %c to i32

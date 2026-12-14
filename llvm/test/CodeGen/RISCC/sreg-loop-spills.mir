@@ -8,21 +8,21 @@
 # CHECK-COUNT-5: $s2 = MTS
 # CHECK:       bb.2.exit:
 # CHECK-NEXT:  liveins: $r1
-# CHECK:       RETS implicit $s7, implicit $r1
+# CHECK:       RETS implicit $s3, implicit $r1
 
 # CHECK-LABEL: name: cold_spills_keep_link
 # CHECK-NOT:   frame-setup
 # CHECK-COUNT-5: $s2 = MTS
-# CHECK:       RETS implicit $s7, implicit $r1
+# CHECK:       RETS implicit $s3, implicit $r1
 
 # A compiler-private helper preserves S2..S6, so a spill may remain cached
 # across that call.
 # CHECK-LABEL: name: spill_across_preserving_call
-# CHECK:       $r0 = frame-setup MFS $s7
+# CHECK:       $r0 = frame-setup MFS $s3
 # CHECK-NEXT:  $s2 = frame-setup MTS killed $r0
-# CHECK:       $s3 = MTS killed $r1
+# CHECK:       $s7 = MTS killed $r1
 # CHECK:       CALL $r2, csr_riscc_sregpreservingcall
-# CHECK:       $r1 = MFS $s3
+# CHECK:       $r1 = MFS $s7
 # CHECK-NOT:   ST $r1
 # CHECK:       RET $s2
 
@@ -34,7 +34,7 @@
 # CHECK:       CALL $r2, csr_riscc
 # CHECK:       $r1 = LD
 # CHECK-NOT:   $s5
-# CHECK:       RETS implicit $s7, implicit $r1
+# CHECK:       RETS implicit $s3, implicit $r1
 
 --- |
   target triple = "riscc-none-elf"
@@ -106,7 +106,7 @@ body:             |
   bb.2.exit:
     liveins: $r1
 
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name:            spill_across_preserving_call
@@ -127,7 +127,7 @@ body:             |
     ST killed $r1, %stack.0, 0 :: (store (s16) into %stack.0)
     CALL $r2, csr_riscc_sregpreservingcall
     $r1 = LD %stack.0, 0 :: (load (s16) from %stack.0)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name:            spill_across_ordinary_call
@@ -148,7 +148,7 @@ body:             |
     ST killed $r1, %stack.0, 0 :: (store (s16) into %stack.0)
     CALL $r2, csr_riscc
     $r1 = LD %stack.0, 0 :: (load (s16) from %stack.0)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name:            cold_spills_keep_link
@@ -182,5 +182,5 @@ body:             |
     $r1 = LD %stack.3, 0 :: (load (s16) from %stack.3)
     ST $r1, %stack.4, 0 :: (store (s16) into %stack.4)
     $r1 = LD %stack.4, 0 :: (load (s16) from %stack.4)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...

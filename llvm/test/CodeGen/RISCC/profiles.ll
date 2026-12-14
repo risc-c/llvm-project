@@ -15,9 +15,9 @@ define i16 @multiply(i16 %a, i16 %b) {
 ; NANO:       jalr r0, r{{[0-6]}}
 ; MIN-LABEL: multiply:
 ; MIN:       ldi16 r0, __mulhi3
-; MIN-NEXT:  jalr s7, r0
+; MIN-NEXT:  jalr s3, r0
 ; SYS-LABEL: multiply:
-; SYS:       jall s7, __mulhi3
+; SYS:       jall s3, __mulhi3
 ; FULL-LABEL: multiply:
 ; FULL:       mul
   %result = mul i16 %a, %b
@@ -57,8 +57,8 @@ define i16 @shift_left_eleven_size(i16 %value) minsize {
 ; NANO:        ldi16 r0, __riscc_shlhi11
 ; NANO-NEXT:   jalr r6, r0
 ; MIN:         ldi16 r0, __riscc_shlhi11
-; MIN-NEXT:    jalr s7, r0
-; SYS:         jall s7, __riscc_shlhi11
+; MIN-NEXT:    jalr s3, r0
+; SYS:         jall s3, __riscc_shlhi11
 ; WIDE-LABEL:  shift_left_eleven_size:
 ; WIDE:        slli [[HALF:r[0-7]]], {{r[0-7]}}, 8
 ; WIDE-NEXT:   slli {{r[0-7]}}, [[HALF]], 3
@@ -71,8 +71,8 @@ define i16 @shift_right_twelve_size(i16 %value) minsize {
 ; NANO:        ldi16 r0, __riscc_lshrhi12
 ; NANO-NEXT:   jalr r6, r0
 ; MIN:         ldi16 r0, __riscc_lshrhi12
-; MIN-NEXT:    jalr s7, r0
-; SYS:         jall s7, __riscc_lshrhi12
+; MIN-NEXT:    jalr s3, r0
+; SYS:         jall s3, __riscc_lshrhi12
 ; WIDE-LABEL:  shift_right_twelve_size:
 ; WIDE:        srli [[HALF:r[0-7]]], {{r[0-7]}}, 8
 ; WIDE-NEXT:   srli {{r[0-7]}}, [[HALF]], 4
@@ -101,7 +101,7 @@ define i16 @shift_right_eight_size(i16 %value) minsize {
 ; SMALL-LABEL:   shift_right_eight_size:
 ; SMALL-NOT:     __riscc_lshrhi
 ; SMALL-COUNT-8: srli {{.*}}, 1
-; SMALL:         {{ret s7|jalr r0, r6}}
+; SMALL:         {{ret s3|jalr r0, r6}}
 ; WIDE-LABEL:    shift_right_eight_size:
 ; WIDE:          srli {{.*}}, 8
   %result = lshr i16 %value, 8
@@ -112,7 +112,7 @@ define i16 @shift_right_ten_size(i16 %value) minsize {
 ; SMALL-LABEL:    shift_right_ten_size:
 ; SMALL-NOT:      __riscc_lshrhi
 ; SMALL-COUNT-10: srli {{.*}}, 1
-; SMALL:          {{ret s7|jalr r0, r6}}
+; SMALL:          {{ret s3|jalr r0, r6}}
 ; WIDE-LABEL:     shift_right_ten_size:
 ; WIDE:           srli [[HALF:r[0-7]]], {{r[0-7]}}, 8
 ; WIDE-NEXT:      srli {{r[0-7]}}, [[HALF]], 2
@@ -128,7 +128,7 @@ define i16 @shift_right_fifteen_fast(i16 %value) {
 ; SIGNBIT-LABEL:  shift_right_fifteen_fast:
 ; SIGNBIT:        ldi [[ZERO:r[0-7]]], 0
 ; SIGNBIT-NEXT:   slt r1, r1, [[ZERO]]
-; SIGNBIT-NEXT:   ret s7
+; SIGNBIT-NEXT:   ret s3
   %result = lshr i16 %value, 15
   ret i16 %result
 }
@@ -141,9 +141,9 @@ define i16 @shift_variables_size(i16 %value, i16 %amount) minsize {
 ; MIN-DAG:     ldi16 r0, __riscc_shlhi
 ; MIN-DAG:     ldi16 r0, __riscc_lshrhi
 ; MIN-DAG:     ldi16 r0, __riscc_ashrhi
-; SYS-DAG:     jall s7, __riscc_shlhi
-; SYS-DAG:     jall s7, __riscc_lshrhi
-; SYS-DAG:     jall s7, __riscc_ashrhi
+; SYS-DAG:     jall s3, __riscc_shlhi
+; SYS-DAG:     jall s3, __riscc_lshrhi
+; SYS-DAG:     jall s3, __riscc_ashrhi
 ; WIDE-LABEL:  shift_variables_size:
 ; WIDE-NOT:    __riscc_{{shlhi|lshrhi|ashrhi}}
   %left = shl i16 %value, %amount
@@ -161,11 +161,11 @@ define i16 @direct_call(i16 %value) {
 ; NANO:       jalr r0, r{{[0-6]}}
 ; MIN-LABEL: direct_call:
 ; MIN:       ldi16 r0, callee
-; MIN-NEXT:  jalr s7, r0
+; MIN-NEXT:  jalr s3, r0
 ; SYS-LABEL: direct_call:
-; SYS:       jall s7, callee
+; SYS:       jall s3, callee
 ; FULL-LABEL: direct_call:
-; FULL:       jall s7, callee
+; FULL:       jall s3, callee
   %result = call i16 @callee(i16 %value)
   ret i16 %result
 }

@@ -24,7 +24,7 @@ class TargetRegisterInfo;
 class RISCCSRegLiveness {
 public:
   static constexpr std::array<MCPhysReg, 6> Registers = {
-      RISCC::S2, RISCC::S3, RISCC::S4, RISCC::S5, RISCC::S6, RISCC::S7};
+      RISCC::S2, RISCC::S7, RISCC::S4, RISCC::S5, RISCC::S6, RISCC::S3};
   struct Access {
     unsigned Uses = 0;
     unsigned Defs = 0;

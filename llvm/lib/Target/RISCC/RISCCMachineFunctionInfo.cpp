@@ -14,9 +14,9 @@
 using namespace llvm;
 
 MCRegister llvm::getRISCCMainlineLinkRegister(const Function &F) {
-  if (F.getFnAttribute("riscc-link-register").getValueAsString() == "s7")
-    return RISCC::S7;
-  return F.hasLocalLinkage() && !F.hasAddressTaken() ? RISCC::S3 : RISCC::S7;
+  if (F.getFnAttribute("riscc-link-register").getValueAsString() == "s3")
+    return RISCC::S3;
+  return F.hasLocalLinkage() && !F.hasAddressTaken() ? RISCC::S7 : RISCC::S3;
 }
 
 unsigned llvm::getRISCCArgumentRegisterCount(const Function &F,

@@ -72,12 +72,12 @@ stack:
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     {'$r0 = LD32 $r1, 0 :: (load (s32))' if name != 'common_restore' else 'CMPI32 $r1, 7, implicit-def $r0'}
     BNEZ %bb.2, implicit $r0
   bb.1:
     successors: %bb.3
-    liveins: $r1, $s7{', $r4' if used else ''}''')
+    liveins: $r1, $s3{', $r4' if used else ''}''')
     if used:
         print('    ST32 $r4, $r1, 0 :: (store (s32))')
     elif written:
@@ -90,12 +90,12 @@ body: |
     JMP8 %bb.3
   bb.2:
     successors: %bb.3
-    liveins: $s7
+    liveins: $s3
     $r1 = LDI32 0
   bb.3:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r4 = LD32 $r7, 0 :: (load (s32) from %stack.0)''')
     if load:
         print('    $r5 = LD32 $r7, 4 :: (load (s32) from %stack.1)')
-    print(f'''    RETS implicit $s7, implicit $r1, implicit $r4{', implicit $r5' if load else ''}
+    print(f'''    RETS implicit $s3, implicit $r1, implicit $r4{', implicit $r5' if load else ''}
 ...''')

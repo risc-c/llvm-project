@@ -22,12 +22,12 @@ define i16 @hot_cold(i16 %x, i1 %take) nounwind {
 ; RC16-NOT: addi r7,
 ; RC16-NOT: mfs
 ; RC16-NOT: st r
-; RC16: ret s7
+; RC16: ret s3
 ; RC16: [[PUBLIC_COLD]]:
 ; RC16: addi r7, -2
-; RC16: mfs r0, s7
+; RC16: mfs r0, s3
 ; RC16: st r0, [r7 + 0]
-; RC16: jall s7, callee
+; RC16: jall s3, callee
 ; RC16: ld r0, [r7 + 0]
 ; RC16: addi r1, 1
 ; RC16: addi r7, 2
@@ -38,13 +38,13 @@ define i16 @hot_cold(i16 %x, i1 %take) nounwind {
 ; RC32-NOT: addi r7,
 ; RC32-NOT: mfs
 ; RC32-NOT: st r
-; RC32: ret s7
+; RC32: ret s3
 ; RC32: [[PUBLIC_COLD32]]:
 ; RC32: addi r7, -4
-; RC32: mfs r0, s7
+; RC32: mfs r0, s3
 ; RC32: st r0, [r7 + 0]
 ; RC32: ldpc r0,
-; RC32: jalr s7, r0
+; RC32: jalr s3, r0
 ; RC32: ld r0, [r7 + 0]
 ; RC32: addi r1, 1
 ; RC32: addi r7, 4
@@ -60,7 +60,7 @@ define i16 @hot_cold(i16 %x, i1 %take) nounwind {
 ; NANO: jalr r6, r0
 ; DISABLED-LABEL: hot_cold:
 ; DISABLED: addi r7, -2
-; DISABLED: mfs r0, s7
+; DISABLED: mfs r0, s3
 ; DISABLED: st r0, [r7 + 0]
 ; DISABLED: beqz
   br i1 %take, label %fast, label %cold, !prof !0
@@ -72,8 +72,8 @@ cold:
   ret i16 %adjusted
 }
 
-; Private functions use S3 as their incoming link. A call to the external
-; public callee uses S7, so the private entry link must be preserved on cold.
+; Private functions use S7 as their incoming link. A call to the external
+; public callee uses S3, so the private entry link must be preserved on cold.
 define internal i16 @private_hot_cold(i16 %x, i1 %take) nounwind noinline {
 ; RC16-LABEL: private_hot_cold:
 ; RC16: andi r0, 1
@@ -81,12 +81,12 @@ define internal i16 @private_hot_cold(i16 %x, i1 %take) nounwind noinline {
 ; RC16-NOT: addi r7,
 ; RC16-NOT: mfs
 ; RC16-NOT: st r
-; RC16: ret s3
+; RC16: ret s7
 ; RC16: [[PRIVATE_COLD]]:
 ; RC16: addi r7, -2
-; RC16: mfs r0, s3
+; RC16: mfs r0, s7
 ; RC16: st r0, [r7 + 0]
-; RC16: jall s7, callee
+; RC16: jall s3, callee
 ; RC16: ld r0, [r7 + 0]
 ; RC16: addi r1, 1
 ; RC16: addi r7, 2
@@ -97,13 +97,13 @@ define internal i16 @private_hot_cold(i16 %x, i1 %take) nounwind noinline {
 ; RC32-NOT: addi r7,
 ; RC32-NOT: mfs
 ; RC32-NOT: st r
-; RC32: ret s3
+; RC32: ret s7
 ; RC32: [[PRIVATE_COLD32]]:
 ; RC32: addi r7, -4
-; RC32: mfs r0, s3
+; RC32: mfs r0, s7
 ; RC32: st r0, [r7 + 0]
 ; RC32: ldpc r0,
-; RC32: jalr s7, r0
+; RC32: jalr s3, r0
 ; RC32: ld r0, [r7 + 0]
 ; RC32: addi r1, 1
 ; RC32: addi r7, 4
@@ -119,10 +119,10 @@ cold:
 
 define i16 @enter_private(i16 %x, i1 %take) nounwind noinline {
 ; RC16-LABEL: enter_private:
-; RC16: jall s3, private_hot_cold
+; RC16: jall s7, private_hot_cold
 ; RC32-LABEL: enter_private:
 ; RC32: ldpc r0,
-; RC32: jalr s3, r0
+; RC32: jalr s7, r0
   %r = call i16 @private_hot_cold(i16 %x, i1 %take)
   ret i16 %r
 }

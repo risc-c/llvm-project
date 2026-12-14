@@ -25,12 +25,12 @@ name: copied_input
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $r3, $s7
-    $s3 = MTS $r2
+    liveins: $r1, $r2, $r3, $s3
+    $s7 = MTS $r2
     $r2 = MOV $r3
     $r1 = ADDI $r1, 3
-    $r2 = ADDS $r2, $s3
-    RETS implicit $s7, implicit $r1, implicit $r2
+    $r2 = ADDS $r2, $s7
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 # CHECK-LABEL: name: copy_escapes
@@ -41,11 +41,11 @@ name: copy_escapes
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r2, $r3, $s7
+    liveins: $r2, $r3, $s3
     $s2 = MTS $r2
     $r2 = MOV $r3
     $r1 = ADDS $r2, $s2
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 # CHECK-LABEL: name: copy_observed
@@ -56,12 +56,12 @@ name: copy_observed
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r2, $r3, $s7
+    liveins: $r2, $r3, $s3
     $s2 = MTS $r2
     $r2 = MOV $r3
     $r3 = XOR $r2, $r3
     $r2 = ADDS $r2, $s2
-    RETS implicit $s7, implicit $r2, implicit $r3
+    RETS implicit $s3, implicit $r2, implicit $r3
 ...
 ---
 # CHECK-LABEL: name: copy_changed
@@ -72,12 +72,12 @@ name: copy_changed
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r2, $r3, $s7
+    liveins: $r2, $r3, $s3
     $s2 = MTS $r2
     $r2 = MOV $r3
     $r3 = ADDI $r3, 5
     $r2 = ADDS $r2, $s2
-    RETS implicit $s7, implicit $r2, implicit $r3
+    RETS implicit $s3, implicit $r2, implicit $r3
 ...
 ---
 # Combine two inputs, preserving an unrelated overwrite of the first.
@@ -94,7 +94,7 @@ name: merge
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $r3, $r5, $s7
+    liveins: $r1, $r2, $r3, $r5, $s3
     $s4 = MTS $r1
     $r1 = XOR $r2, $r5
     $s2 = MTS $r3
@@ -102,7 +102,7 @@ body: |
     $r4 = MFS $s2
     $r2 = ADDS $r4, $s4
     $s4 = MTS $r2
-    RETS implicit $s7, implicit $s4, implicit $r3
+    RETS implicit $s3, implicit $s4, implicit $r3
 ...
 ---
 # Noncommutative consumer. The new value of the other input has two uses.
@@ -116,7 +116,7 @@ name: rename
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $r3, $r4, $s7
+    liveins: $r1, $r2, $r3, $r4, $s3
     $s5 = MTS $r3
     $r3 = AND $r4, $r2
     $r3 = MFS $s5
@@ -124,7 +124,7 @@ body: |
     renamable $r1 = XOR $r2, $r4
     $r5 = OR renamable $r1, $r2
     $r1 = ADD renamable $r1, renamable $r3
-    RETS implicit $s7, implicit $r1, implicit $r5
+    RETS implicit $s3, implicit $r1, implicit $r5
 ...
 ---
 # CHECK-LABEL: name: direct
@@ -134,11 +134,11 @@ name: direct
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r2, $r3, $s7
-    $s3 = MTS $r3
+    liveins: $r2, $r3, $s3
+    $s7 = MTS $r3
     $r2 = ADDI $r2, 1
-    $r0 = ADDS $r2, $s3
-    RETS implicit $s7, implicit $r0
+    $r0 = ADDS $r2, $s7
+    RETS implicit $s3, implicit $r0
 ...
 ---
 # CHECK-LABEL: name: reload_live
@@ -147,12 +147,12 @@ name: reload_live
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $r3, $s7
-    $s3 = MTS $r3
+    liveins: $r1, $r2, $r3, $s3
+    $s7 = MTS $r3
     $r3 = AND $r2, $r1
-    $r3 = MFS $s3
+    $r3 = MFS $s7
     $r1 = SUB $r1, $r3
-    RETS implicit $s7, implicit $r1, implicit $r3
+    RETS implicit $s3, implicit $r1, implicit $r3
 ...
 ---
 # CHECK-LABEL: name: other_observed
@@ -161,12 +161,12 @@ name: other_observed
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $r3, $s7
-    $s3 = MTS $r3
+    liveins: $r1, $r2, $r3, $s3
+    $s7 = MTS $r3
     $r2 = ADD $r2, $r1
-    $r3 = MFS $s3
+    $r3 = MFS $s7
     $r1 = SUB $r1, $r3
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 # CHECK-LABEL: name: escaped
@@ -177,13 +177,13 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1
-    liveins: $r2, $r3, $s7
+    liveins: $r2, $r3, $s3
     $s4 = MTS $r3
     $r0 = ADDS $r2, $s4
   bb.1:
-    liveins: $s4, $s7, $r0
+    liveins: $s4, $s3, $r0
     $r1 = MFS $s4
-    RETS implicit $s7, implicit $r0, implicit $r1
+    RETS implicit $s3, implicit $r0, implicit $r1
 ...
 ---
 # CHECK-LABEL: name: late_input
@@ -194,7 +194,7 @@ name: late_input
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $r3, $s7
+    liveins: $r1, $r2, $r3, $s3
     $s4 = MTS $r1
     $r1 = XOR $r2, $r3
     $r3 = AND $r2, $r1
@@ -203,5 +203,5 @@ body: |
     $r4 = MFS $s2
     $r2 = ADDS $r4, $s4
     $s4 = MTS $r2
-    RETS implicit $s7, implicit $s4, implicit $r3
+    RETS implicit $s3, implicit $s4, implicit $r3
 ...

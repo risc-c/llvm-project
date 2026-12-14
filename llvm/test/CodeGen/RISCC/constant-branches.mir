@@ -94,15 +94,15 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $s7
+    liveins: $s3
     $r0 = LDI 0
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: fallthrough
@@ -110,15 +110,15 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $s7
+    liveins: $s3
     $r0 = LDI 0
     BNEZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: negative
@@ -126,16 +126,16 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $s7
+    liveins: $s3
     $r0 = LDI 0
     $r0 = ADDI $r0, -1
     BLTZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: nonnegative
@@ -143,15 +143,15 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $s7
+    liveins: $s3
     $r0 = LDI 0
     BGEZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: explicit_false
@@ -159,16 +159,16 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $s7
+    liveins: $s3
     $r0 = LDI 0
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.2
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: edge_equality
@@ -176,18 +176,18 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     BNEZ %bb.2, implicit $r0
   bb.1:
     successors: %bb.2, %bb.3
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     BEQZ %bb.3, implicit $r0
   bb.2:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.3:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: call_clobber
@@ -197,14 +197,14 @@ body: |
     successors: %bb.1, %bb.2
     liveins: $r2
     $r0 = LDI 0
-    CALL $r2, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL $r2, csr_riscc, implicit-def $s3, implicit-def $r0
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: load_clobber
@@ -212,16 +212,16 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     $r0 = LDI 0
     $r0 = LD $r2, 0
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: backedge
@@ -229,20 +229,20 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     $r0 = LDI 0
   bb.1:
     successors: %bb.2, %bb.3
-    liveins: $r0, $r2, $s7
+    liveins: $r0, $r2, $s3
     BEQZ %bb.3, implicit $r0
   bb.2:
     successors: %bb.1
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     $r0 = LD $r2, 0
     JMP8 %bb.1
   bb.3:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: multiple_conditions
@@ -250,20 +250,20 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2, %bb.3
-    liveins: $s7
+    liveins: $s3
     $r0 = LDI 0
     BEQZ %bb.1, implicit $r0
     BGEZ %bb.2, implicit $r0
     JMP8 %bb.3
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.3:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: join_disagrees
@@ -271,25 +271,25 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     BNEZ %bb.2, implicit $r0
   bb.1:
     successors: %bb.3
-    liveins: $s7
+    liveins: $s3
     $r0 = LDI 0
     JMP8 %bb.3
   bb.2:
     successors: %bb.3
-    liveins: $s7
+    liveins: $s3
     $r0 = LDI 1
   bb.3:
     successors: %bb.4, %bb.5
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     BEQZ %bb.5, implicit $r0
   bb.4:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.5:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...

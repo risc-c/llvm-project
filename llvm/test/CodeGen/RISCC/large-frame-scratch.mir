@@ -37,5 +37,5 @@ body:             |
 
     ST killed $r1, %stack.0, 0 :: (store (s16) into %stack.0)
     $r1 = LD %stack.0, 0 :: (load (s16) from %stack.0)
-    RETS implicit $s7, implicit killed $r1
+    RETS implicit $s3, implicit killed $r1
 ...

@@ -117,16 +117,16 @@ define i32 @u_fitting_constant(i16 %a) {
 ; FULL-LABEL: u_fitting_constant:
 ; FULL-NOT:   __riscc_umulwide
 ; FULL-NOT:   __riscc_smulwide
-; FULL:       ret s7
+; FULL:       ret s3
 ; MDU-LABEL:  u_fitting_constant:
 ; MDU-NOT:    __riscc_umulwide
 ; MDU-NOT:    __riscc_smulwide
 ; MIN-LABEL:  u_fitting_constant:
 ; MIN-NOT:    __mulsi3
-; MIN:        ret s7
+; MIN:        ret s3
 ; SYS-LABEL:  u_fitting_constant:
 ; SYS-NOT:    __mulsi3
-; SYS:        ret s7
+; SYS:        ret s3
   %za = zext i16 %a to i32
   %p = mul i32 %za, 65535
   ret i32 %p
@@ -136,7 +136,7 @@ define i32 @s_fitting_constant(i16 %a) {
 ; FULL-LABEL: s_fitting_constant:
 ; FULL-NOT:   __riscc_umulwide
 ; FULL-NOT:   __riscc_smulwide
-; FULL:       ret s7
+; FULL:       ret s3
 ; MDU-LABEL:  s_fitting_constant:
 ; MDU-NOT:    __riscc_umulwide
 ; MDU-NOT:    __riscc_smulwide

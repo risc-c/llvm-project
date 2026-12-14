@@ -16,18 +16,18 @@
 # RUN: llvm-readobj --file-headers min-sys | \
 # RUN:   FileCheck %s --check-prefix=MERGED-SYS
 # RUN: %python patch-flags.py full.o missing-abi.o 0x10
-# RUN: %python patch-flags.py full.o unknown-abi.o 0x12
+# RUN: %python patch-flags.py full.o old-abi.o 0x11
 # RUN: %python patch-flags.py full.o nano.o 0x41
 # RUN: %python patch-flags.py full.o nano-rc32.o 0x141
-# RUN: %python patch-flags.py full.o rc32.o 0x111
-# RUN: %python patch-flags.py full.o rc32x.o 0x311
-# RUN: %python patch-flags.py full.o missing-profile.o 0x1
-# RUN: %python patch-flags.py full.o unknown-profile.o 0x51
-# RUN: %python patch-flags.py full.o unknown-bits.o 0x411
+# RUN: %python patch-flags.py full.o rc32.o 0x112
+# RUN: %python patch-flags.py full.o rc32x.o 0x312
+# RUN: %python patch-flags.py full.o missing-profile.o 0x2
+# RUN: %python patch-flags.py full.o unknown-profile.o 0x52
+# RUN: %python patch-flags.py full.o unknown-bits.o 0x412
 # RUN: not ld.lld -m elf32lriscc -e 0 missing-abi.o -o bad 2>&1 | \
 # RUN:   FileCheck %s --check-prefix=MISSING-ABI
-# RUN: not ld.lld -m elf32lriscc -e 0 unknown-abi.o -o bad 2>&1 | \
-# RUN:   FileCheck %s --check-prefix=UNKNOWN-ABI
+# RUN: not ld.lld -m elf32lriscc -e 0 old-abi.o min.o -o bad 2>&1 | \
+# RUN:   FileCheck %s --check-prefix=OLD-ABI
 # RUN: ld.lld -m elf32lriscc -e 0 nano.o -o nano
 # RUN: llvm-readobj --file-headers nano | FileCheck %s --check-prefix=NANO
 # RUN: not ld.lld -m elf32lriscc -e 0 nano-rc32.o -o bad 2>&1 | \
@@ -69,19 +69,19 @@
 # RELOCS-DAG: error: {{.*}}relocation R_RISCC_PCREL8_WORD out of range: {{.*}} is not in [-128, 127]
 # RELOCS-DAG: error: {{.*}}improper alignment for relocation R_RISCC_PCREL8_WORD: 0xFB is not aligned to 2 bytes
 
-# ET-DYN: error: RISC-C ABI v0 does not support shared objects or
+# ET-DYN: error: RISC-C does not support shared objects or
 # ET-DYN-SAME: position-independent executables
 
-# MERGED-FULL: Flags [ (0x11)
-# MERGED-FULL: EF_RISCC_ABI_V0 (0x1)
+# MERGED-FULL: Flags [ (0x12)
+# MERGED-FULL: EF_RISCC_ABI_V1 (0x2)
 # MERGED-FULL: EF_RISCC_PROFILE_FULL (0x10)
 
-# MERGED-SYS: Flags [ (0x31)
-# MERGED-SYS: EF_RISCC_ABI_V0 (0x1)
+# MERGED-SYS: Flags [ (0x32)
+# MERGED-SYS: EF_RISCC_ABI_V1 (0x2)
 # MERGED-SYS: EF_RISCC_PROFILE_SYS (0x30)
 
-# MISSING-ABI: error: missing-abi.o: unsupported RISC-C ABI flags 0x0 (expected ABI v0)
-# UNKNOWN-ABI: error: unknown-abi.o: unsupported RISC-C ABI flags 0x2 (expected ABI v0)
+# MISSING-ABI: error: missing-abi.o: unsupported RISC-C ABI flags 0x0 (expected ABI v1)
+# OLD-ABI: error: old-abi.o: unsupported RISC-C ABI flags 0x1 (expected ABI v1)
 # NANO: Flags [ (0x41)
 # NANO: EF_RISCC_ABI_V0 (0x1)
 # NANO: EF_RISCC_PROFILE_NANO (0x40)
@@ -114,7 +114,7 @@ FileHeader:
   Data:    ELFDATA2LSB
   Type:    ET_REL
   Machine: EM_RISCC
-  Flags:   [ EF_RISCC_ABI_V0, EF_RISCC_PROFILE_FULL ]
+  Flags:   [ EF_RISCC_ABI_V1, EF_RISCC_PROFILE_FULL ]
 Sections:
   - Name:    .text
     Type:    SHT_PROGBITS
@@ -165,7 +165,7 @@ FileHeader:
   Data:    ELFDATA2LSB
   Type:    ET_REL
   Machine: EM_RISCC
-  Flags:   [ EF_RISCC_ABI_V0, EF_RISCC_PROFILE_FULL ]
+  Flags:   [ EF_RISCC_ABI_V1, EF_RISCC_PROFILE_FULL ]
 Sections:
   - Name:    .text.full
     Type:    SHT_PROGBITS
@@ -179,7 +179,7 @@ FileHeader:
   Data:    ELFDATA2LSB
   Type:    ET_REL
   Machine: EM_RISCC
-  Flags:   [ EF_RISCC_ABI_V0, EF_RISCC_PROFILE_SYS ]
+  Flags:   [ EF_RISCC_ABI_V1, EF_RISCC_PROFILE_SYS ]
 Sections:
   - Name:    .text.sys
     Type:    SHT_PROGBITS
@@ -193,7 +193,7 @@ FileHeader:
   Data:    ELFDATA2LSB
   Type:    ET_REL
   Machine: EM_RISCC
-  Flags:   [ EF_RISCC_ABI_V0, EF_RISCC_PROFILE_MIN ]
+  Flags:   [ EF_RISCC_ABI_V1, EF_RISCC_PROFILE_MIN ]
 Sections:
   - Name:    .text.min
     Type:    SHT_PROGBITS
@@ -207,7 +207,7 @@ FileHeader:
   Data:    ELFDATA2LSB
   Type:    ET_REL
   Machine: EM_RISCC
-  Flags:   [ EF_RISCC_ABI_V0, EF_RISCC_PROFILE_FULL ]
+  Flags:   [ EF_RISCC_ABI_V1, EF_RISCC_PROFILE_FULL ]
 Sections:
   - Name:    .text
     Type:    SHT_PROGBITS
@@ -277,7 +277,7 @@ FileHeader:
   Data:    ELFDATA2LSB
   Type:    ET_REL
   Machine: EM_RISCC
-  Flags:   [ EF_RISCC_ABI_V0, EF_RISCC_PROFILE_FULL ]
+  Flags:   [ EF_RISCC_ABI_V1, EF_RISCC_PROFILE_FULL ]
 Sections:
   - Name:    .text
     Type:    SHT_PROGBITS
@@ -313,7 +313,7 @@ FileHeader:
   Data:    ELFDATA2LSB
   Type:    ET_REL
   Machine: EM_RISCC
-  Flags:   [ EF_RISCC_ABI_V0, EF_RISCC_PROFILE_FULL ]
+  Flags:   [ EF_RISCC_ABI_V1, EF_RISCC_PROFILE_FULL ]
 Sections:
   - Name:    .text
     Type:    SHT_PROGBITS

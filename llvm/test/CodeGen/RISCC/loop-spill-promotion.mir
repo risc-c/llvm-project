@@ -11,7 +11,7 @@
 # The loop's final value is dead, so it needs no exit writeback.
 # CHECK-LABEL: name: dead_exit
 # CHECK: bb.0.entry:
-# CHECK: $r2 = {{(LD(32)? %stack.0, 0|MFS \$s[2-6])}}
+# CHECK: $r2 = {{(LD(32)? %stack.0, 0|MFS \$s[24-7])}}
 # CHECK: bb.1.loop:
 # CHECK-NOT: MFS
 # CHECK-NOT: MTS
@@ -30,7 +30,7 @@
 # optsize, since the transformation must not add instructions overall.
 # CHECK-LABEL: name: live_exit
 # CHECK: bb.0.entry:
-# CHECK: $r2 = {{(LD(32)? %stack.0, 0|MFS \$s[2-6])}}
+# CHECK: $r2 = {{(LD(32)? %stack.0, 0|MFS \$s[24-7])}}
 # CHECK: bb.1.loop:
 # CHECK-NOT: MFS
 # CHECK-NOT: MTS
@@ -42,8 +42,8 @@
 # CHECK-NOT: %stack.0
 # CHECK: $r2 = ADDI{{(32)?}} {{(killed )?}}$r2, 2
 # CHECK: bb.3.exit:
-# CHECK: {{(ST(32)?( killed)? \$r2, %stack.0, 0|\$s[2-6] = MTS( killed)? \$r2)}}
-# CHECK: $r1 = {{(LD(32)? %stack.0, 0|MFS \$s[2-6])}}
+# CHECK: {{(ST(32)?( killed)? \$r2, %stack.0, 0|\$s[24-7] = MTS( killed)? \$r2)}}
+# CHECK: $r1 = {{(LD(32)? %stack.0, 0|MFS \$s[24-7])}}
 # CHECK: RETS
 
 --- |
@@ -69,19 +69,19 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $s7
+    liveins: $r0, $r1, $s3
     successors: %bb.1.loop
     ST killed $r1, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.2.latch
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 1
     ST killed $r2, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.2.latch
   bb.2.latch:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.1.loop(0x7f000000), %bb.3.exit(0x01000000)
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 2
@@ -89,8 +89,8 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.3.exit
   bb.3.exit:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: live_exit
@@ -100,19 +100,19 @@ stack:
   - { id: 0, type: spill-slot, size: 2, alignment: 2 }
 body: |
   bb.0.entry:
-    liveins: $r0, $r1, $s7
+    liveins: $r0, $r1, $s3
     successors: %bb.1.loop
     ST killed $r1, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.1.loop
   bb.1.loop:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.2.latch
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 1
     ST killed $r2, %stack.0, 0 :: (store (s16) into %stack.0)
     JMP8 %bb.2.latch
   bb.2.latch:
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     successors: %bb.1.loop(0x7f000000), %bb.3.exit(0x01000000)
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r2 = ADDI killed $r2, 2
@@ -120,7 +120,7 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.3.exit
   bb.3.exit:
-    liveins: $s7
+    liveins: $s3
     $r1 = LD %stack.0, 0 :: (load (s16) from %stack.0)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...

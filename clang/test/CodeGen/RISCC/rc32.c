@@ -26,7 +26,7 @@ __thread int tls;
 // ASM-NEXT:  ldpc r1, [[TLS:.Ltmp[0-9]+]]
 // ASM-NEXT:  ld r0, [r0 + 0]
 // ASM-NEXT:  ldx r1, [r0 + r1]
-// ASM:       ret s7
+// ASM:       ret s3
 // ASM:       [[CONTEXT]]:
 // ASM-NEXT:  .long __riscc_current_context
 // ASM:       [[TLS]]:

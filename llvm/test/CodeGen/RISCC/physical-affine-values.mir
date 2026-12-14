@@ -188,10 +188,10 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     $r2 = ADDI $r2, 7
     $r2 = ADDI $r2, 5
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: addi_zero
@@ -199,10 +199,10 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     $r2 = ADDI $r2, 7
     $r2 = ADDI $r2, -7
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: addi_unrelated_work
@@ -210,12 +210,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $r3, $r4, $r5, $s2, $s7
+    liveins: $r2, $r3, $r4, $r5, $s2, $s3
     $r2 = ADDI $r2, 7
     $s2 = MTS $r4
     ST $r3, $r5, 0 :: (store (s16))
     $r2 = ADDI $r2, 5
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: addi_debug_boundary
@@ -223,11 +223,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     $r2 = ADDI $r2, 1
     DBG_VALUE $r2, $noreg, !0, !DIExpression(), debug-location !6
     $r2 = ADDI $r2, 2
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: addi_cfi_boundary
@@ -235,11 +235,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     $r2 = ADDI $r2, 1
     CFI_INSTRUCTION remember_state
     $r2 = ADDI $r2, 2
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: addi_call_boundary
@@ -247,11 +247,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $r3, $s7
+    liveins: $r2, $r3, $s3
     $r2 = ADDI $r2, 1
-    CALL $r3, csr_riscc, implicit-def $s7, implicit-def $r0, implicit-def $r2
+    CALL $r3, csr_riscc, implicit-def $s3, implicit-def $r0, implicit-def $r2
     $r2 = ADDI $r2, 2
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: addi_terminator_boundary
@@ -259,14 +259,14 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     successors: %bb.1
     $r2 = ADDI $r2, 1
     JMP8 %bb.1
   bb.1:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     $r2 = ADDI $r2, 2
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: addi_frame_boundary
@@ -274,11 +274,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $r4, $s2, $s7
+    liveins: $r2, $r4, $s2, $s3
     $r2 = ADDI $r2, 1
     $s2 = frame-setup MTS $r4
     $r2 = ADDI $r2, 2
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: addi_source_read
@@ -286,11 +286,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $r4, $s7
+    liveins: $r2, $r4, $s3
     $r2 = ADDI $r2, 1
     ST $r2, $r4, 0 :: (store (s16))
     $r2 = ADDI $r2, 2
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: addi_destination_def
@@ -298,11 +298,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     $r2 = ADDI $r2, 1
     $r2 = LDI 9
     $r2 = ADDI $r2, 2
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: addi_stack_pointer
@@ -310,10 +310,10 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r7, $s7
+    liveins: $r7, $s3
     $r7 = ADDI $r7, 0
     $r7 = ADDI $r7, 0
-    RETS implicit $s7, implicit $r7
+    RETS implicit $s3, implicit $r7
 ...
 ---
 name: addi_sum_out_of_range
@@ -321,10 +321,10 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     $r2 = ADDI $r2, 100
     $r2 = ADDI $r2, 50
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: affine_rewrite
@@ -332,13 +332,13 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $r4, $s7
+    liveins: $r1, $r2, $r4, $s3
     $r2 = MOV $r1
     $r2 = ADDI $r2, 30
     $r2 = MOV $r1
     $r4 = LDI 7
     $r2 = ADDI $r2, 28
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: affine_modulo
@@ -346,12 +346,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r2 = MOV $r1
     $r2 = ADDI $r2, -127
     $r2 = MOV $r1
     $r2 = ADDI $r2, -128
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: affine_changed_source
@@ -359,13 +359,13 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r2 = MOV $r1
     $r2 = ADDI $r2, 30
     $r2 = MOV $r1
     $r1 = ADDI $r1, 1
     $r2 = ADDI $r2, 28
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: observed_copy
@@ -373,13 +373,13 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $r4, $s7
+    liveins: $r1, $r2, $r4, $s3
     $r2 = MOV $r1
     $r2 = ADDI $r2, 30
     $r2 = MOV $r1
     ST $r2, $r4, 0 :: (store (s16))
     $r2 = ADDI $r2, 28
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: clobber
@@ -387,13 +387,13 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r2 = MOV $r1
     $r2 = ADDI $r2, 30
     $r2 = MOV $r1
     $r2 = LDI 9
     $r2 = ADDI $r2, 28
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: distinctbase
@@ -401,12 +401,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $r3, $s7
+    liveins: $r1, $r2, $r3, $s3
     $r2 = MOV $r1
     $r2 = ADDI $r2, 30
     $r2 = MOV $r3
     $r2 = ADDI $r2, 28
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: frame
@@ -414,13 +414,13 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $r4, $s2, $s7
+    liveins: $r1, $r2, $r4, $s2, $s3
     $r2 = MOV $r1
     $r2 = ADDI $r2, 30
     $r2 = MOV $r1
     $s2 = frame-setup MTS $r4
     $r2 = ADDI $r2, 28
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: calls
@@ -428,11 +428,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $r3, $s7
+    liveins: $r1, $r2, $r3, $s3
     $r2 = MOV $r1
     $r2 = ADDI $r2, 30
     $r2 = MOV $r1
-    CALL $r3, csr_riscc, implicit-def $s7, implicit-def $r0, implicit-def $r2
+    CALL $r3, csr_riscc, implicit-def $s3, implicit-def $r0, implicit-def $r2
     $r2 = ADDI $r2, 28
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...

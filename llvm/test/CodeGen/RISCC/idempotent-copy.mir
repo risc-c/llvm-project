@@ -10,10 +10,10 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r1 = MOV $r1
     $r2 = MOV32 $r2
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 # CHECK-LABEL: name: self_moves
 # CHECK-NOT: MOV
@@ -27,10 +27,10 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r1 = OR $r1, $r1
     $r2 = AND32 $r2, $r2
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 # CHECK-LABEL: name: identical_logic
 # CHECK-NOT: OR
@@ -45,11 +45,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     renamable $r2 = MOV32 renamable $r1
     renamable $r3 = OR32 renamable $r1, renamable $r2
     renamable $r1 = ADD32 renamable $r1, renamable $r3
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 # CHECK-LABEL: name: exposed_copy
 # CHECK-NOT: MOV
@@ -63,10 +63,10 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r1 = OR32 $r1, $r2
     $r2 = AND $r1, $r2
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 # CHECK-LABEL: name: distinct_inputs
 # CHECK: $r1 = OR32 $r1, $r2

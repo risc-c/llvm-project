@@ -63,25 +63,25 @@ noVRegs: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r1, {reg}, $s7
+    liveins: $r1, {reg}, $s3
     {('CMPI32 $r1, 7, implicit-def $r0' if name == 'no_hoist' else '$r0 = LD32 $r1, 0')}
     BNEZ %bb.2, implicit $r0
   bb.1:
     successors: %bb.2
-    liveins: $r1, {reg}, $s7''')
+    liveins: $r1, {reg}, $s3''')
     if name.endswith('_call'):
-        print('    CALL32_LITERAL &callee, csr_riscc_callpreserved, implicit-def $s7, implicit-def $r0')
+        print('    CALL32_LITERAL &callee, csr_riscc_callpreserved, implicit-def $s3, implicit-def $r0')
     elif name == 'old_value_used':
         print('    ST32 $r4, $r1, 0')
     elif name == 'redefined':
         print('    $r4 = COPY $r1')
     print(f'''  bb.2:
-    liveins: {reg}, $s7
+    liveins: {reg}, $s3
     {reg} = ADDI32 {reg}, 1
-    RETS implicit $s7, implicit {reg}''')
+    RETS implicit $s3, implicit {reg}''')
     if name == 'outside_predecessor':
         print('''  bb.3:
     successors: %bb.2
-    liveins: $r4, $s7
+    liveins: $r4, $s3
     JMP8 %bb.2''')
     print('...')

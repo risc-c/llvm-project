@@ -28,7 +28,7 @@
 # CHECK:       ADDS{{(32)?}} {{.*}}$s2
 # CHECK:       ADDS{{(32)?}} {{.*}}$s2
 
-# S3, S4 and S7 remain live in both loops.  S2 is reused by two sequential
+# S7, S4 and S3 remain live in both loops.  S2 is reused by two sequential
 # pressured loops whose candidate lifetimes do not overlap.
 # CHECK-LABEL: name: sequential_loops
 # CHECK:       $s2 = COPY %0
@@ -210,8 +210,8 @@ name: call_before_def
 tracksRegLiveness: true
 body: |
   bb.0.entry:
-    liveins: $r1, $r2, $r6, $s7
-    CALL $r6, csr_riscc, implicit-def $s7, implicit-def $r0, implicit-def $r1, implicit-def $r2
+    liveins: $r1, $r2, $r6, $s3
+    CALL $r6, csr_riscc, implicit-def $s3, implicit-def $r0, implicit-def $r1, implicit-def $r2
     %0:gpr = COPY $r1
     %1:gpr = COPY $r2
     %2:gpr = LDI 0
@@ -224,7 +224,7 @@ body: |
     %14:gpr = LDI 8
     JMP8 %bb.1
   bb.1.loop:
-    liveins: $s7
+    liveins: $s3
     successors: %bb.1.loop, %bb.2.exit
     %3:gpr = PHI %2, %bb.0.entry, %7, %bb.1.loop
     %4:gpr = ADD %0, %3
@@ -243,8 +243,8 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 
 ---
@@ -252,7 +252,7 @@ name: explicit_s2_dead
 tracksRegLiveness: true
 body: |
   bb.0.entry:
-    liveins: $r1, $r2, $s2, $s7
+    liveins: $r1, $r2, $s2, $s3
     $r0 = MFS $s2
     %0:gpr = COPY $r1
     %1:gpr = COPY $r2
@@ -266,7 +266,7 @@ body: |
     %14:gpr = LDI 8
     JMP8 %bb.1
   bb.1.loop:
-    liveins: $s7
+    liveins: $s3
     successors: %bb.1.loop, %bb.2.exit
     %3:gpr = PHI %2, %bb.0.entry, %7, %bb.1.loop
     %4:gpr = ADD %0, %3
@@ -285,8 +285,8 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 
 ---
@@ -294,10 +294,10 @@ name: sequential_loops
 tracksRegLiveness: true
 body: |
   bb.0.entry:
-    liveins: $r1, $r2, $s3, $s4, $s7
-    $r0 = MFS $s3
-    $r0 = MFS $s4
+    liveins: $r1, $r2, $s7, $s4, $s3
     $r0 = MFS $s7
+    $r0 = MFS $s4
+    $r0 = MFS $s3
     %0:gpr = COPY $r1
     %1:gpr = COPY $r2
     %2:gpr = LDI 0
@@ -310,7 +310,7 @@ body: |
     %14:gpr = LDI 8
     JMP8 %bb.1
   bb.1.loop1:
-    liveins: $s3, $s4, $s7
+    liveins: $s7, $s4, $s3
     successors: %bb.1.loop1, %bb.2.between
     %3:gpr = PHI %2, %bb.0.entry, %7, %bb.1.loop1
     %4:gpr = ADD %0, %3
@@ -329,7 +329,7 @@ body: |
     BNEZ %bb.1.loop1, implicit $r0
     JMP8 %bb.2.between
   bb.2.between:
-    liveins: $s3, $s4, $s7
+    liveins: $s7, $s4, $s3
     %15:gpr = LDI 9
     %16:gpr = LDI 0
     %17:gpr = LDI 2
@@ -341,7 +341,7 @@ body: |
     %23:gpr = LDI 8
     JMP8 %bb.3
   bb.3.loop2:
-    liveins: $s3, $s4, $s7
+    liveins: $s7, $s4, $s3
     successors: %bb.3.loop2, %bb.4.exit
     %24:gpr = PHI %16, %bb.2.between, %30, %bb.3.loop2
     %25:gpr = ADD %15, %24
@@ -360,8 +360,8 @@ body: |
     BNEZ %bb.3.loop2, implicit $r0
     JMP8 %bb.4.exit
   bb.4.exit:
-    liveins: $s3, $s4, $s7
-    RETS implicit $s7
+    liveins: $s7, $s4, $s3
+    RETS implicit $s3
 ...
 
 ---
@@ -369,7 +369,7 @@ name: mixed_cold_xor
 tracksRegLiveness: true
 body: |
   bb.0.entry:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     %0:gpr = COPY $r1
     %1:gpr = COPY $r2
     %2:gpr = LDI 0
@@ -382,7 +382,7 @@ body: |
     %14:gpr = LDI 8
     JMP8 %bb.1.hot
   bb.1.hot:
-    liveins: $s7
+    liveins: $s3
     successors: %bb.1.hot, %bb.2.cold
     %3:gpr = PHI %2, %bb.0.entry, %7, %bb.1.hot
     %4:gpr = ADD %0, %3
@@ -401,10 +401,10 @@ body: |
     BNEZ %bb.1.hot, implicit $r0
     JMP8 %bb.2.cold
   bb.2.cold:
-    liveins: $s7
+    liveins: $s3
     %6:gpr = XOR %0, %1
     ST %6, %1, 0
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 
 ---
@@ -414,7 +414,7 @@ frameInfo:
   hasCalls: true
 body: |
   bb.0.entry:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     %0:gpr = COPY $r1
     %1:gpr = COPY $r2
     %15:gpr = COPY $r2
@@ -428,10 +428,10 @@ body: |
     %14:gpr = LDI 8
     JMP8 %bb.1
   bb.1.loop:
-    liveins: $s7
+    liveins: $s3
     successors: %bb.1.loop, %bb.2.exit
     %3:gpr = PHI %2, %bb.0.entry, %7, %bb.1.loop
-    CALL %15, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL %15, csr_riscc, implicit-def $s3, implicit-def $r0
     %4:gpr = ADD %0, %3
     %5:gpr = ADD %3, %0
     ST %4, %1, 0
@@ -448,15 +448,15 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 
 ---
 name: low_pressure_liveouts
 tracksRegLiveness: true
 body: |
   bb.0.entry:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     %0:gpr = COPY $r1
     %1:gpr = COPY $r2
     %2:gpr = LDI 0
@@ -464,7 +464,7 @@ body: |
     %9:gpr = LDI 17
     JMP8 %bb.1
   bb.1.loop:
-    liveins: $s7
+    liveins: $s3
     successors: %bb.1.loop, %bb.2.exit
     %3:gpr = PHI %2, %bb.0.entry, %7, %bb.1.loop
     %4:gpr = ADD %0, %3
@@ -476,17 +476,17 @@ body: |
     BNEZ %bb.1.loop, implicit $r0
     JMP8 %bb.2.exit
   bb.2.exit:
-    liveins: $s7
+    liveins: $s3
     %10:gpr = ADD %8, %9
     ST %10, %1, 0
-    RETS implicit $s7
+    RETS implicit $s3
 
 ---
 name: multiblock_pressure
 tracksRegLiveness: true
 body: |
   bb.0.entry:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     %0:gpr = COPY $r1
     %1:gpr = COPY $r2
     %2:gpr = LDI 0
@@ -495,7 +495,7 @@ body: |
     %10:gpr = LDI 10
     JMP8 %bb.1
   bb.1.loop:
-    liveins: $s7
+    liveins: $s3
     successors: %bb.2.cont, %bb.3.exit
     %3:gpr = PHI %2, %bb.0.entry, %7, %bb.2.cont
     %4:gpr = ADD %0, %3
@@ -507,7 +507,7 @@ body: |
     BNEZ %bb.2.cont, implicit $r0
     JMP8 %bb.3.exit
   bb.2.cont:
-    liveins: $s7
+    liveins: $s3
     successors: %bb.1.loop
     %6:gpr = ADD %0, %4
     %11:gpr = ADD %8, %9
@@ -516,15 +516,15 @@ body: |
     ST %12, %1, 6
     JMP8 %bb.1.loop
   bb.3.exit:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 
 ---
 name: mixed_block_reload
 tracksRegLiveness: true
 body: |
   bb.0.entry:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     %0:gpr = COPY $r1
     %1:gpr = COPY $r2
     %2:gpr = LDI 0
@@ -539,7 +539,7 @@ body: |
     ST %20, %1, 18
     JMP8 %bb.1.hot
   bb.1.hot:
-    liveins: $s7
+    liveins: $s3
     successors: %bb.1.hot, %bb.2.cold
     %10:gpr = PHI %2, %bb.0.entry, %11, %bb.1.hot
     %12:gpr = ADD %0, %10
@@ -558,12 +558,12 @@ body: |
     BNEZ %bb.1.hot, implicit $r0
     JMP8 %bb.2.cold
   bb.2.cold:
-    liveins: $s7
+    liveins: $s3
     %14:gpr = XOR %0, %1
     %15:gpr = AND %0, %1
     ST %14, %1, 0
     ST %15, %1, 2
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 
 ---
@@ -571,14 +571,14 @@ name: remat_pressure_ldi
 tracksRegLiveness: true
 body: |
   bb.0.entry:
-    liveins: $r1, $r2, $r3, $s7
+    liveins: $r1, $r2, $r3, $s3
     %0:gpr = COPY $r1
     %1:gpr = COPY $r2
     %2:gpr = LDI 123
     %3:gpr = COPY $r3
     JMP8 %bb.1.header
   bb.1.header:
-    liveins: $s7
+    liveins: $s3
     successors: %bb.2.body
     %4:gpr = PHI %3, %bb.0.entry, %19, %bb.3.latch
     %5:gpr = LD %0, 0
@@ -590,7 +590,7 @@ body: |
     %11:gpr = LD %0, 12
     JMP8 %bb.2.body
   bb.2.body:
-    liveins: $s7
+    liveins: $s3
     successors: %bb.3.latch
     %12:gpr = XOR %5, %6
     %13:gpr = XOR %12, %7
@@ -601,7 +601,7 @@ body: |
     ST %17, %1, 0
     JMP8 %bb.3.latch
   bb.3.latch:
-    liveins: $s7
+    liveins: $s3
     successors: %bb.1.header, %bb.4.exit
     %18:gpr = ADD %2, %4
     ST %18, %1, 2
@@ -610,8 +610,8 @@ body: |
     BNEZ %bb.1.header, implicit $r0
     JMP8 %bb.4.exit
   bb.4.exit:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 
 ---
@@ -619,14 +619,14 @@ name: remat_pressure_ld
 tracksRegLiveness: true
 body: |
   bb.0.entry:
-    liveins: $r1, $r2, $r3, $s7
+    liveins: $r1, $r2, $r3, $s3
     %0:gpr = COPY $r1
     %1:gpr = COPY $r2
     %2:gpr = LD %0, 20
     %3:gpr = COPY $r3
     JMP8 %bb.1.header
   bb.1.header:
-    liveins: $s7
+    liveins: $s3
     successors: %bb.2.body
     %4:gpr = PHI %3, %bb.0.entry, %19, %bb.3.latch
     %5:gpr = LD %0, 0
@@ -638,7 +638,7 @@ body: |
     %11:gpr = LD %0, 12
     JMP8 %bb.2.body
   bb.2.body:
-    liveins: $s7
+    liveins: $s3
     successors: %bb.3.latch
     %12:gpr = XOR %5, %6
     %13:gpr = XOR %12, %7
@@ -649,7 +649,7 @@ body: |
     ST %17, %1, 0
     JMP8 %bb.3.latch
   bb.3.latch:
-    liveins: $s7
+    liveins: $s3
     successors: %bb.1.header, %bb.4.exit
     %18:gpr = ADD %2, %4
     ST %18, %1, 2
@@ -658,6 +658,6 @@ body: |
     BNEZ %bb.1.header, implicit $r0
     JMP8 %bb.4.exit
   bb.4.exit:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...

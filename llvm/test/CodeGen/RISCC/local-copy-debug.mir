@@ -39,12 +39,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     renamable $r3 = MOV renamable $r1
     renamable $r1 = LD renamable $r4, 0 :: (load (s16))
     renamable $r2 = MOV renamable $r3
     DBG_VALUE $r3, $noreg, !5, !DIExpression(), debug-location !7
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: debug_definition
@@ -52,9 +52,9 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r4, $s7
+    liveins: $r1, $r4, $s3
     renamable $r3 = MOV renamable $r1, debug-instr-number 1
     renamable $r1 = LD renamable $r4, 0 :: (load (s16))
     renamable $r2 = MOV renamable $r3
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...

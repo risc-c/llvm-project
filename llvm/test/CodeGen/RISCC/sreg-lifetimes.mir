@@ -13,10 +13,10 @@
 # to a slot whose earlier value was read already.
 # CHECK-LABEL: name: overlapping
 # CHECK: $s2 = MTS $r1
-# CHECK: $s3 = MTS $r1
+# CHECK: $s7 = MTS $r1
 # CHECK: $r1 = MFS $s2
 # CHECK: $s2 = MTS $r1
-# CHECK: $r1 = MFS $s3
+# CHECK: $r1 = MFS $s7
 
 # A value carried around a backedge crosses the call in the next iteration.
 # CHECK-LABEL: name: loop_carried
@@ -56,7 +56,7 @@ body: |
     CALL $r2, csr_riscc, implicit-def $r1
     ST $r1, %stack.1, 0 :: (store (s16) into %stack.1)
     $r1 = LD %stack.1, 0 :: (load (s16) from %stack.1)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: overlapping
@@ -76,7 +76,7 @@ body: |
     $r1 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     ST $r1, %stack.0, 0 :: (store (s16) into %stack.0)
     $r1 = LD %stack.1, 0 :: (load (s16) from %stack.1)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: loop_carried

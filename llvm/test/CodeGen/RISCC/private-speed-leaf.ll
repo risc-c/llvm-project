@@ -9,7 +9,7 @@
 ; CHECK-NOT: ld{{[ \t]}}
 ; CHECK: st r4, [r3 + 0]
 ; CHECK: st r6, [r5 + 0]
-; CHECK: ret s3
+; CHECK: ret s7
 ; POLICY: define internal ptr @mix({{.*}}) #[[LEAF:[0-9]+]]
 define internal ptr @mix(ptr %a, ptr %b, ptr %c, ptr %d, ptr %e, ptr %f) noinline {
   store ptr %b, ptr %a
@@ -35,4 +35,4 @@ define ptr @entry(ptr %a, ptr %b, ptr %c, ptr %d) {
 }
 attributes #0 = { noinline "riscc-private-reg-args"="4" }
 ; POLICY: attributes #[[LEAF]] = { noinline {{.*}}"riscc-private-reg-args"="6"
-; POLICY: attributes #[[PLAIN]] = { noinline "riscc-link-register"="s3" "target-cpu"=
+; POLICY: attributes #[[PLAIN]] = { noinline "riscc-link-register"="s7" "target-cpu"=

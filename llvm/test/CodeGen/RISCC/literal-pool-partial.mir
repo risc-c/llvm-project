@@ -75,7 +75,7 @@ def block(number, successor=None):
     print(f'  bb.{number}:')
     if successor is not None:
         print(f'    successors: %bb.{successor}')
-    print('    liveins: $s7')
+    print('    liveins: $s3')
 
 
 def padding(count):
@@ -92,7 +92,7 @@ for name, veto in [('partial_middle', False), ('branch_veto', True)]:
     if veto:
         print('  bb.1:')
         print('    successors: %bb.2, %bb.4')
-        print('    liveins: $s7')
+        print('    liveins: $s3')
         print('    $r1 = LDPC %const.0')
         padding(85)
         print('    BNEZ %bb.4, implicit $r0')
@@ -117,7 +117,7 @@ for name, veto in [('partial_middle', False), ('branch_veto', True)]:
     print('    $r1 = LDPC %const.0')
     padding(90)
     print('    $r1 = LDPC %const.2')
-    print('    RETS implicit $s7, implicit $r1')
+    print('    RETS implicit $s3, implicit $r1')
     print('...')
 
 function('distant_users')
@@ -127,5 +127,5 @@ print('    JMP8 %bb.1')
 block(1)
 padding(300)
 print('    $r1 = LDPC %const.0')
-print('    RETS implicit $s7, implicit $r1')
+print('    RETS implicit $s3, implicit $r1')
 print('...')

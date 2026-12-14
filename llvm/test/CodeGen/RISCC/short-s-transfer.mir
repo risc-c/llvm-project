@@ -35,49 +35,49 @@ name: scheduled_sum
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s2, $s7
+    liveins: $r1, $r2, $s2, $s3
     $s4 = MTS $r1
     $r1 = XOR $r1, $r2
     $r0 = MFS $s4
     $r2 = SUB $r2, $r1
     $r3 = ADDS renamable $r0, $s2
-    RETS implicit $s7, implicit $r3, implicit $r2
+    RETS implicit $s3, implicit $r3, implicit $r2
 ...
 ---
 name: right_operand
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $s2 = MTS $r2
     $r2 = SUB $r1, $r2
     $r3 = MFS $s2
     $r0 = XOR $r2, renamable $r3
-    RETS implicit $s7, implicit $r0
+    RETS implicit $s3, implicit $r0
 ...
 ---
 name: destination_busy
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $s2 = MTS $r1
     $r1 = SUB $r2, $r1
     $r0 = MFS $s2
     $r2 = XOR $r1, renamable $r0
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: reload_live
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $s2 = MTS $r1
     $r1 = SUB $r2, $r1
     $r0 = MFS $s2
     $r3 = XOR $r1, renamable $r0
-    RETS implicit $s7, implicit $r3, implicit $r0
+    RETS implicit $s3, implicit $r3, implicit $r0
 ...
 ---
 name: saved_live_out
@@ -85,13 +85,13 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $s2 = MTS $r1
     $r1 = SUB $r2, $r1
     $r0 = MFS $s2
     $r3 = XOR $r1, renamable $r0
   bb.1:
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     $r1 = ADDS $r3, $s2
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...

@@ -10,7 +10,7 @@ define i32 @unsigned_div(i32 %value) {
 ; SOFT:      mul
 ; MDU:       mulhu
 ; ALL-NOT:   jalr
-; ALL:       ret s7
+; ALL:       ret s3
   %result = udiv i32 %value, 26
   ret i32 %result
 }
@@ -20,7 +20,7 @@ define i32 @unsigned_rem(i32 %value) {
 ; SOFT:      mul
 ; MDU:       mulhu
 ; ALL-NOT:   jalr
-; ALL:       ret s7
+; ALL:       ret s3
   %result = urem i32 %value, 26
   ret i32 %result
 }
@@ -32,7 +32,7 @@ define i32 @signed_div(i32 %value) {
 ; SOFT:      mul
 ; MDU:       mulhu
 ; ALL-NOT:   jalr
-; ALL:       ret s7
+; ALL:       ret s3
   %result = sdiv i32 %value, 26
   ret i32 %result
 }
@@ -46,7 +46,7 @@ define i32 @signed_div_negative(i32 %value) {
 ; SOFT:      mul
 ; MDU:       mulhu
 ; ALL-NOT:   jalr
-; ALL:       ret s7
+; ALL:       ret s3
   %result = sdiv i32 %value, -26
   ret i32 %result
 }
@@ -56,7 +56,7 @@ define i32 @signed_rem(i32 %value) {
 ; SOFT:      mul
 ; MDU:       mulhu
 ; ALL-NOT:   jalr
-; ALL:       ret s7
+; ALL:       ret s3
   %result = srem i32 %value, 26
   ret i32 %result
 }
@@ -65,7 +65,7 @@ define i32 @unsigned_div_size(i32 %value) optsize {
 ; ALL-LABEL: unsigned_div_size:
 ; SOFT:      __udivsi3
 ; MDU:       mulhu
-; MDU:       ret s7
+; MDU:       ret s3
   %result = udiv i32 %value, 26
   ret i32 %result
 }
@@ -74,7 +74,7 @@ define i32 @signed_rem_size(i32 %value) optsize {
 ; ALL-LABEL: signed_rem_size:
 ; SOFT:      __modsi3
 ; MDU:       mulhu
-; MDU:       ret s7
+; MDU:       ret s3
   %result = srem i32 %value, 26
   ret i32 %result
 }
@@ -85,7 +85,7 @@ define i32 @div_pow2_size(i32 %value) optsize {
 ; ALL-LABEL: div_pow2_size:
 ; ALL-NOT:   jalr
 ; ALL-NOT:   call_target
-; ALL:       ret s7
+; ALL:       ret s3
   %result = sdiv i32 %value, 2
   ret i32 %result
 }
@@ -95,7 +95,7 @@ define i32 @rem_pow2_size(i32 %value) optsize {
 ; ALL-LABEL: rem_pow2_size:
 ; ALL-NOT:   jalr
 ; ALL-NOT:   call_target
-; ALL:       ret s7
+; ALL:       ret s3
   %result = srem i32 %value, 4
   ret i32 %result
 }
@@ -105,7 +105,7 @@ define i32 @div_negative_pow2_size(i32 %value) optsize {
 ; ALL-LABEL: div_negative_pow2_size:
 ; ALL-NOT:   jalr
 ; ALL-NOT:   call_target
-; ALL:       ret s7
+; ALL:       ret s3
   %result = sdiv i32 %value, -8
   ret i32 %result
 }

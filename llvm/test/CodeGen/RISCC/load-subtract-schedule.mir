@@ -35,39 +35,39 @@ name: subtract
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r3, $s7
+    liveins: $r1, $r3, $s3
     $r2 = LD32 $r1, 0 :: (volatile load (s32))
     $r0 = LD32 $r3, 0 :: (volatile load (s32))
     $r0 = SUB32 killed $r2, killed $r0
     $r0 = ADDI32 killed $r0, 9
     ST32 killed $r0, killed $r1, 0 :: (volatile store (s32))
-    RETS  implicit $s7
+    RETS  implicit $s3
 ...
 ---
 name: live_operand
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r3, $s7
+    liveins: $r1, $r3, $s3
     $r2 = LD32 $r1, 0 :: (volatile load (s32))
     $r0 = LD32 $r3, 0 :: (volatile load (s32))
     $r0 = SUB32 $r2, killed $r0
     $r0 = ADDI32 killed $r0, 9
     ST32 killed $r0, killed $r1, 0 :: (volatile store (s32))
-    RETS implicit $r2, implicit $s7
+    RETS implicit $r2, implicit $s3
 ...
 ---
 name: same_operand
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r3, $s7
+    liveins: $r1, $r3, $s3
     $r2 = LD32 $r1, 0 :: (volatile load (s32))
     $r0 = LD32 $r3, 0 :: (volatile load (s32))
     $r0 = SUB32 $r0, killed $r0
     $r0 = ADDI32 killed $r0, 9
     ST32 killed $r0, killed $r1, 0 :: (volatile store (s32))
-    RETS  implicit $s7
+    RETS  implicit $s3
 ...
 
 #--- rc16.mir
@@ -76,37 +76,37 @@ name: subtract
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r3, $s7
+    liveins: $r1, $r3, $s3
     $r2 = LD $r1, 0 :: (volatile load (s16))
     $r0 = LD $r3, 0 :: (volatile load (s16))
     $r0 = SUB killed $r2, killed $r0
     $r0 = ADDI killed $r0, 9
     ST killed $r0, killed $r1, 0 :: (volatile store (s16))
-    RETS  implicit $s7
+    RETS  implicit $s3
 ...
 ---
 name: live_operand
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r3, $s7
+    liveins: $r1, $r3, $s3
     $r2 = LD $r1, 0 :: (volatile load (s16))
     $r0 = LD $r3, 0 :: (volatile load (s16))
     $r0 = SUB $r2, killed $r0
     $r0 = ADDI killed $r0, 9
     ST killed $r0, killed $r1, 0 :: (volatile store (s16))
-    RETS implicit $r2, implicit $s7
+    RETS implicit $r2, implicit $s3
 ...
 ---
 name: same_operand
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r3, $s7
+    liveins: $r1, $r3, $s3
     $r2 = LD $r1, 0 :: (volatile load (s16))
     $r0 = LD $r3, 0 :: (volatile load (s16))
     $r0 = SUB $r0, killed $r0
     $r0 = ADDI killed $r0, 9
     ST killed $r0, killed $r1, 0 :: (volatile store (s16))
-    RETS  implicit $s7
+    RETS  implicit $s3
 ...

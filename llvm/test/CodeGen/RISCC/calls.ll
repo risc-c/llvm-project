@@ -18,7 +18,7 @@ declare i16 @four_args(i16, i16, i16, i16)
 
 define i16 @direct_call(i16 %x) {
 ; ASM-LABEL: direct_call:
-; ASM:       jall s7, callee
+; ASM:       jall s3, callee
 ; ASM:       jalr s0, r0
   %v = call i16 @callee(i16 %x)
   ret i16 %v
@@ -26,7 +26,7 @@ define i16 @direct_call(i16 %x) {
 
 define i16 @indirect_call(ptr %fp, i16 %x) {
 ; ASM-LABEL: indirect_call:
-; ASM:       jalr s7, {{r[0-6]}}
+; ASM:       jalr s3, {{r[0-6]}}
 ; ASM:       jalr s0, r0
   %v = call i16 %fp(i16 %x)
   ret i16 %v
@@ -38,7 +38,7 @@ define i16 @stack_call() {
 ; STACK: ST {{.*}} :: (store (s16) into stack + 2)
 ; STACK: ST {{.*}} :: (store (s16) into stack)
 ; ASM-LABEL: stack_call:
-; The maximum outgoing area is reserved once in the prologue.  S7 is saved
+; The maximum outgoing area is reserved once in the prologue.  S3 is saved
 ; above the three stack arguments, and SP is not adjusted around the call.
 ; ASM:       addi r7, -8
 ; ASM:       st r0, [r7 + 6]
@@ -46,7 +46,7 @@ define i16 @stack_call() {
 ; ASM:       st {{r[0-6]}}, [r{{[0-7]}} + 2]
 ; ASM:       st {{r[0-6]}}, [r{{[0-7]}} + 0]
 ; ASM-NOT:   addi r7
-; ASM:       jall s7, six_args
+; ASM:       jall s3, six_args
 ; ASM-NEXT:  ld r0, [r7 + 6]
 ; ASM:       addi r7, 8
   %v = call i16 @six_args(i16 1, i16 2, i16 3, i16 4, i16 5, i16 6)
@@ -58,12 +58,12 @@ define i16 @stack_call() {
 define i16 @four_slot_call(i16 %a, i16 %b, i16 %c, i16 %d) {
 ; ASM-LABEL: four_slot_call:
 ; ASM:       st {{r[0-7]}}, [r{{[0-7]}} + 0]
-; ASM:       jall s7, four_args
+; ASM:       jall s3, four_args
 ; ASM:       jalr s0, r0
 ; MIN-LABEL: four_slot_call:
 ; MIN:       st {{r[0-7]}}, [r{{[0-7]}} + 0]
 ; MIN:       ldi16 r0, four_args
-; MIN-NEXT:  jalr s7, r0
+; MIN-NEXT:  jalr s3, r0
 ; MIN:       jalr s0, r0
 ; NANO-LABEL: four_slot_call:
 ; NANO:       st {{r[0-7]}}, [r{{[0-7]}} + 0]

@@ -183,9 +183,11 @@ uint32_t RISCC::calcEFlags() const {
                      << utohexstr(unknown);
 
     uint32_t abi = flags & EF_RISCC_ABI_MASK;
-    if (abi != EF_RISCC_ABI_V0)
+    bool nano = (flags & EF_RISCC_PROFILE_MASK) == EF_RISCC_PROFILE_NANO;
+    if (abi != (nano ? EF_RISCC_ABI_V0 : EF_RISCC_ABI_V1))
       ErrAlways(ctx) << file << ": unsupported RISC-C ABI flags 0x"
-                     << utohexstr(abi) << " (expected ABI v0)";
+                     << utohexstr(abi) << " (expected ABI v" << (nano ? 0 : 1)
+                     << ")";
 
     uint32_t config = flags & EF_RISCC_CONFIG_MASK;
     if ((config & EF_RISCC_RC32X) && !(config & EF_RISCC_RC32))
@@ -231,7 +233,7 @@ uint32_t RISCC::calcEFlags() const {
 
   constexpr uint32_t profiles[] = {EF_RISCC_PROFILE_MIN, EF_RISCC_PROFILE_MIN,
                                    EF_RISCC_PROFILE_SYS, EF_RISCC_PROFILE_FULL};
-  return EF_RISCC_ABI_V0 | profiles[outputRank] | configuration;
+  return EF_RISCC_ABI_V1 | profiles[outputRank] | configuration;
 }
 
 RelExpr RISCC::getRelExpr(RelType type, const Symbol &s,
@@ -313,7 +315,7 @@ void RISCC::scanSection(InputSectionBase &sec, unsigned shard) {
 
 void RISCC::validateOutput() const {
   if (ctx.arg.isPic) {
-    ErrAlways(ctx) << "RISC-C ABI v0 does not support shared objects or "
+    ErrAlways(ctx) << "RISC-C does not support shared objects or "
                       "position-independent executables";
     return;
   }

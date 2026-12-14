@@ -72,7 +72,9 @@
 // COMMON-DAG: #define __SIZEOF_LONG__ 4
 // COMMON-DAG: #define __SIZEOF_POINTER__ 2
 // COMMON-DAG: #define __SIZE_TYPE__ unsigned int
+// MIN-DAG: #define __RISCC_ABI__ 1
 // MIN-DAG: #define __RISCC_MIN__ 1
+// NANO-DAG: #define __RISCC_ABI__ 0
 // NANO-DAG: #define __RISCC_NANO__ 1
 // SYS-DAG: #define __RISCC_SYS__ 1
 // FULL-DAG: #define __RISCC_FULL__ 1

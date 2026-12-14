@@ -28,7 +28,7 @@
 # SCHED-NEXT: $s2 = MTS killed $r5
 # SCHED-NEXT: ST32 killed $r1, $r4, 0
 # SCHED-NEXT: ST32 killed $r2, killed $r4, 4
-# SCHED-NEXT: RETS implicit $s7, implicit $s2
+# SCHED-NEXT: RETS implicit $s3, implicit $s2
 
 # Pure instructions can disappear when unused; volatile reads and interrupt
 # state changes remain observable.
@@ -42,7 +42,7 @@
 # DEAD: $r1 = LD32 $r3, 0 :: (volatile load (s32))
 # DEAD-NEXT: CLI
 # DEAD-NEXT: STI
-# DEAD-NEXT: RETS implicit $s7
+# DEAD-NEXT: RETS implicit $s3
 
 --- |
   target triple = "riscc-none-elf"
@@ -59,12 +59,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r3, $r4, $s7
+    liveins: $r3, $r4, $s3
     $r1 = LD32 $r3, 0 :: (load (s32))
     $r2 = LD32 $r3, 4 :: (load (s32))
     ST32 killed $r2, $r4, 4 :: (store (s32))
     ST32 killed $r1, $r4, 0 :: (store (s32))
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: volatile_pair
@@ -72,12 +72,12 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r3, $r4, $s7
+    liveins: $r3, $r4, $s3
     $r1 = LD32 $r3, 0 :: (volatile load (s32))
     $r2 = LD32 $r3, 4 :: (volatile load (s32))
     ST32 killed $r2, $r4, 4 :: (volatile store (s32))
     ST32 killed $r1, $r4, 0 :: (volatile store (s32))
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: overlapping_stores
@@ -85,11 +85,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $r3, $r4, $s7
+    liveins: $r2, $r3, $r4, $s3
     $r1 = LD32 $r3, 0 :: (load (s32))
     ST32 killed $r1, $r4, 0 :: (store (s32))
     STH killed $r2, killed $r4 :: (store (s16))
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: unused_data_ops
@@ -97,7 +97,7 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $r3, $s7
+    liveins: $r2, $r3, $s3
     $r1 = MOV32 $r2
     $r1 = LDI32 99
     $r1 = SLTU32 $r2, $r3
@@ -107,7 +107,7 @@ body: |
     $r1 = LD32 $r3, 0 :: (volatile load (s32))
     CLI
     STI
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: sreg_transfers
@@ -115,11 +115,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r3, $r4, $r5, $s2, $s7
+    liveins: $r3, $r4, $r5, $s2, $s3
     $r1 = LD32 $r3, 0 :: (load (s32))
     ST32 killed $r1, $r4, 0 :: (store (s32))
     $r2 = MFS $s2
     ST32 killed $r2, killed $r4, 4 :: (store (s32))
     $s2 = MTS killed $r5
-    RETS implicit $s7, implicit $s2
+    RETS implicit $s3, implicit $s2
 ...

@@ -125,7 +125,7 @@ FileHeader:
   Data: ELFDATA2LSB
   Type: ET_REL
   Machine: EM_RISCC
-  Flags: [ EF_RISCC_ABI_V0, EF_RISCC_PROFILE_FULL ]
+  Flags: [ EF_RISCC_ABI_V1, EF_RISCC_PROFILE_FULL ]
 Sections:
   - Name: .text
     Type: SHT_PROGBITS

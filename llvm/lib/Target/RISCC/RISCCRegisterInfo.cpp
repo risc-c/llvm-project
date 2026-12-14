@@ -23,7 +23,7 @@ using namespace llvm;
 #include "RISCCGenRegisterInfo.inc"
 
 RISCCRegisterInfo::RISCCRegisterInfo(const RISCCSubtarget &STI)
-    : RISCCGenRegisterInfo(STI.isNano() ? RISCC::R6 : RISCC::S7), STI(STI) {}
+    : RISCCGenRegisterInfo(STI.isNano() ? RISCC::R6 : RISCC::S3), STI(STI) {}
 
 const TargetRegisterClass *
 RISCCRegisterInfo::getCrossCopyRegClass(const TargetRegisterClass *RC) const {

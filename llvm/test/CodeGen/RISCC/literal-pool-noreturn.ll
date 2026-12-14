@@ -11,7 +11,7 @@ define void @long_noreturn() {
 ; CHECK-LABEL: long_noreturn:
 ; CHECK:       .zero 600
 ; CHECK:       ldpc r0, [[TARGET:.Ltmp[0-9]+]]
-; CHECK-NEXT:  jalr s7, r0
+; CHECK-NEXT:  jalr s3, r0
 ; CHECK-NOT:   jmp8
 ; CHECK:       [[TARGET]]:
 ; CHECK-NEXT:  .long call_target(stop)

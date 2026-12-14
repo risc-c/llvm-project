@@ -155,7 +155,7 @@ noVRegs: true''')
 stack:
   - {{ id: 0, type: spill-slot, offset: -{bits // 8}, size: {bits // 8}, alignment: {bits // 8}, callee-saved-register: '$r4', callee-saved-restored: true }}''')
     print('body: |\n  bb.0:')
-    print('    liveins: $r0, $r1, $r3, $r4, $r7, $s7')
+    print('    liveins: $r0, $r1, $r3, $r4, $r7, $s3')
     save = f'    ST{suffix} $r4, $r7, 0 :: (store (s{bits}) into %stack.0)'
     restore = f'    $r4 = frame-destroy LD{suffix} $r7, 0 :: (load (s{bits}) from %stack.0)'
     if name in ('saved_scratch', 'after_restore'):
@@ -199,5 +199,5 @@ stack:
         outputs = ['$r0', '$r1', '$r2', '$r3']
     if csi:
         outputs.append('$r4')
-    print('    RETS implicit $s7' + ''.join(f', implicit {reg}' for reg in outputs))
+    print('    RETS implicit $s3' + ''.join(f', implicit {reg}' for reg in outputs))
     print('...')

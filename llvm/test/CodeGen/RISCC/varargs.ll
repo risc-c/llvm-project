@@ -16,7 +16,7 @@ define i16 @take_one(i16 %fixed, ...) {
 ; CHECK-DAG:   ld r1, [r7 + 2]
 ; CHECK:       st r0, [r7 + 0]
 ; CHECK:       addi r7, 2
-; CHECK:       ret s7
+; CHECK:       ret s3
   %ap = alloca ptr, align 2
   call void @llvm.va_start(ptr %ap)
   %next = load ptr, ptr %ap, align 2
@@ -26,12 +26,12 @@ define i16 @take_one(i16 %fixed, ...) {
 
 ; CHECK-LABEL: call_take_one:
 ; CHECK:       addi r7, -2
-; CHECK:       mfs r0, s7
+; CHECK:       mfs r0, s3
 ; CHECK-DAG:   mts s2, r0
 ; CHECK-DAG:   ldi r1, 7
 ; CHECK-DAG:   ldi [[VARARG:r[0-6]]], 9
 ; CHECK:       st [[VARARG]], [r7 + 0]
-; CHECK:       jall s7, take_one
+; CHECK:       jall s3, take_one
 ; CHECK:       addi r7, 2
 ; CHECK-NEXT:  ret s2
 define i16 @call_take_one() {

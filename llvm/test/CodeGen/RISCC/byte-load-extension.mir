@@ -116,81 +116,81 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r1 = LDB $r1 :: (load (s8))
     $r1 = SEXT8_RC16 $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ---
 name: unsigned_different
 tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r2 = LDB $r1 :: (load (s8))
     $r2 = SEXT8_RC16 $r2
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ---
 name: volatile_byte
 tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r1 = LDB $r1 :: (volatile load (s8))
     $r1 = SEXT8_RC16 $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ---
 name: signed_byte
 tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r1 = LDBS $r1 :: (load (s8))
     $r1 = SEXT8_RC16 $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ---
 name: intervening_def
 tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r1 = LDB $r1 :: (load (s8))
     $r1 = ADDI $r1, 1
     $r1 = SEXT8_RC16 $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ---
 name: bias_fold
 tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r1 = LDB $r1 :: (load (s8))
     $r1 = ADDI $r1, 128
     $r1 = SEXT8_RC16 $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ---
 name: call_clobber
 tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r0 = LDB $r1 :: (load (s8))
-    CALL $r2, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL $r2, csr_riscc, implicit-def $s3, implicit-def $r0
     $r0 = SEXT8_RC16 $r0
-    RETS implicit $s7, implicit $r0
+    RETS implicit $s3, implicit $r0
 ---
 name: call_mask_only
 tracksRegLiveness: false
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r1 = LDB $r1 :: (load (s8))
-    CALL $r2, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL $r2, csr_riscc, implicit-def $s3, implicit-def $r0
     $r1 = SEXT8_RC16 $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1

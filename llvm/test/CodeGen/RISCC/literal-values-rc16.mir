@@ -26,30 +26,30 @@ name: literal_immediates
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LUI 255
     $r2 = LDI16 65280
     $r1 = LDI16 65280
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 ---
 name: literal_wrap
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDI16 65535
     $r1 = ADDI $r1, 1
     $r1 = LDI16 0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: different_immediates
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LUI 255
     $r2 = LDI16 255
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...

@@ -16,21 +16,21 @@
 # DEFAULT:       $r3 = ADD {{(killed )?}}$r2, $r4
 # CHECK-LABEL: name: multiblock_positive
 # CHECK:       bb.0.entry:
-# CHECK:       {{(ST(32)?( killed)? \$r1, %stack\.[1-9]|\$s[2-6] = MTS( killed)? \$r1)}}
-# CHECK:       {{(LD(32)?( killed)? \$r1, %stack\.0|\$r1 = MFS \$s[2-6])}}
+# CHECK:       {{(ST(32)?( killed)? \$r1, %stack\.[1-9]|\$s[24-7] = MTS( killed)? \$r1)}}
+# CHECK:       {{(LD(32)?( killed)? \$r1, %stack\.0|\$r1 = MFS \$s[24-7])}}
 # CHECK:       bb.1.header:
 # CHECK:       BNEZ %bb.2, implicit $r0
 # CHECK:       bb.2.body:
 # CHECK-NOT:   LD{{(32)?}} {{.*}}%stack.0
 # CHECK:       $r3 = ADD{{(32)?}} {{(killed )?}}$r1, $r4
 # CHECK:       bb.3.exit:
-# CHECK:       RETS implicit $s7, implicit {{(killed )?}}$r1
+# CHECK:       RETS implicit $s3, implicit {{(killed )?}}$r1
 
 # A reload whose destination is live into the next loop block is not local to
 # its block, so a multi-block loop must retain the reload destination.
 # CHECK-LABEL: name: multiblock_reload_liveout
 # CHECK:       bb.1.header:
-# CHECK:       {{(\$r2 = LD(32)? %stack\.0|\$r2 = MFS \$s[2-6])}}
+# CHECK:       {{(\$r2 = LD(32)? %stack\.0|\$r2 = MFS \$s[24-7])}}
 # CHECK:       bb.2.body:
 # CHECK:       $r3 = ADD{{(32)?}} {{(killed )?}}$r2, $r4
 
@@ -105,7 +105,7 @@ body: |
     JMP8 %bb.3.exit
   bb.3.exit:
     liveins: $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: multiblock_reload_liveout
@@ -135,7 +135,7 @@ body: |
     JMP8 %bb.3.exit
   bb.3.exit:
     liveins: $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: multiblock_shared_exit
@@ -168,7 +168,7 @@ body: |
     JMP8 %bb.3.exit
   bb.3.exit:
     liveins: $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: multiblock_mutable_spill
@@ -199,5 +199,5 @@ body: |
     JMP8 %bb.3.exit
   bb.3.exit:
     liveins: $r1
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...

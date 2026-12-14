@@ -2237,7 +2237,7 @@ static MCRegister getDirectCalleeLink(SDValue Callee) {
   if (auto *Address = dyn_cast<GlobalAddressSDNode>(Callee))
     if (auto *F = dyn_cast<Function>(Address->getGlobal()))
       return getRISCCMainlineLinkRegister(*F);
-  return RISCC::S7;
+  return RISCC::S3;
 }
 
 static bool isSRegPreservingCall(SDValue Callee) {
@@ -2339,8 +2339,8 @@ SDValue RISCCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   }
 
   MCRegister CalleeLink =
-      STI.isNano() ? RISCC::S7 : getDirectCalleeLink(CLI.Callee);
-  bool UsesPrivateLink = !STI.isNano() && CalleeLink == RISCC::S3;
+      STI.isNano() ? RISCC::R6 : getDirectCalleeLink(CLI.Callee);
+  bool UsesPrivateLink = !STI.isNano() && CalleeLink == RISCC::S7;
 
   if (CLI.IsTailCall && !STI.isNano()) {
     Register CallerLink = FuncInfo.getReturnAddressReg();
@@ -2355,7 +2355,7 @@ SDValue RISCCTargetLowering::LowerCall(CallLoweringInfo &CLI,
         DAG.getCopyFromReg(Chain, DL, ReturnAddress, MVT::i16, Glue);
     Chain = SavedReturnAddress.getValue(1);
     Glue = SavedReturnAddress.getValue(2);
-    Chain = DAG.getCopyToReg(Chain, DL, RISCC::R6, SavedReturnAddress, Glue);
+    Chain = DAG.getCopyToReg(Chain, DL, CalleeLink, SavedReturnAddress, Glue);
     Glue = Chain.getValue(1);
   }
 
@@ -2473,7 +2473,7 @@ RISCCTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CC,
   if (Glue)
     Ops.push_back(Glue);
   Register ReturnAddress = FuncInfo.getReturnAddressReg();
-  unsigned RetOpcode = !STI.isNano() && ReturnAddress == RISCC::S3
+  unsigned RetOpcode = !STI.isNano() && ReturnAddress == RISCC::S7
                            ? RISCCISD::RET_PRIVATE_FLAG
                            : RISCCISD::RET_FLAG;
   return DAG.getNode(RetOpcode, DL, MVT::Other, Ops);

@@ -9,7 +9,7 @@ define i32 @minus16(i32 %x) {
 ; RC16-NOT: jall
 ; RC16: sub
 ; RC16-NOT: jall
-; RC16: ret s7
+; RC16: ret s3
   %p = mul i32 %x, 65535
   ret i32 %p
 }
@@ -19,7 +19,7 @@ define i32 @plus16(i32 %x) optsize {
 ; RC16-NOT: jall
 ; RC16: add
 ; RC16-NOT: jall
-; RC16: ret s7
+; RC16: ret s3
   %p = mul i32 %x, 65537
   ret i32 %p
 }
@@ -29,7 +29,7 @@ define i32 @negative_minus16(i32 %x) {
 ; RC16-NOT: jall
 ; RC16: sub
 ; RC16-NOT: jall
-; RC16: ret s7
+; RC16: ret s3
   %p = mul i32 %x, -65535
   ret i32 %p
 }
@@ -39,7 +39,7 @@ define i64 @minus32(i64 %x) {
 ; RC32-NOT: jalr
 ; RC32: sub
 ; RC32-NOT: jalr
-; RC32: ret s7
+; RC32: ret s3
   %p = mul i64 %x, 4294967295
   ret i64 %p
 }
@@ -49,7 +49,7 @@ define i64 @plus32(i64 %x) optsize {
 ; RC32-NOT: jalr
 ; RC32: add
 ; RC32-NOT: jalr
-; RC32: ret s7
+; RC32: ret s3
   %p = mul i64 %x, 4294967297
   ret i64 %p
 }
@@ -59,7 +59,7 @@ define i64 @negative_minus32(i64 %x) {
 ; RC32-NOT: jalr
 ; RC32: sub
 ; RC32-NOT: jalr
-; RC32: ret s7
+; RC32: ret s3
   %p = mul i64 %x, -4294967295
   ret i64 %p
 }

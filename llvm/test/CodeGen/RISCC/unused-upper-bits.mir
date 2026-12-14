@@ -116,10 +116,10 @@ def emit(name, instructions, constants=False):
         print('  ' + line.replace(':RC', ':' + rc).replace('SUFFIX', suffix))
     print('...')
 
-head = ['bb.0:', '  liveins: $r1, $r2, $s7',
+head = ['bb.0:', '  liveins: $r1, $r2, $s3',
         '  %0:RC = COPY $r1', '  %1:RC = COPY $r2']
 mask = '  %2:RC = ANDISUFFIX %0, 255'
-end = ['  RETS implicit $s7']
+end = ['  RETS implicit $s3']
 for operation in ('XOR', 'ADD', 'SUB', 'MUL', 'OR'):
     flags = 'nuw nsw ' if operation == 'ADD' else ''
     emit('byte_' + operation.lower(), head + [mask,
@@ -135,40 +135,40 @@ shifts = [f'  %{i + 3}:RC = nuw nsw SLLISUFFIX %{i + 2}, 8'
           for i in range(width // 8 - 1)]
 emit('byte_shift_fill', head + [mask] + shifts +
      [f'  $r1 = COPY %{width // 8 + 1}',
-      '  RETS implicit $s7, implicit $r1'])
+      '  RETS implicit $s3, implicit $r1'])
 emit('byte_remask', head + [mask, '  %3:RC = ANDISUFFIX %2, 7',
-     '  $r1 = COPY %3', '  RETS implicit $s7, implicit $r1'])
+     '  $r1 = COPY %3', '  RETS implicit $s3, implicit $r1'])
 phi_head = head[:1] + ['  successors: %bb.1'] + head[1:]
 emit('byte_phi', phi_head + [mask, '  JMP8 %bb.1',
-     'bb.1:', '  successors: %bb.1, %bb.2', '  liveins: $s7',
+     'bb.1:', '  successors: %bb.1, %bb.2', '  liveins: $s3',
      '  %3:RC = PHI %2, %bb.0, %4, %bb.1',
      '  %4:RC = ADDISUFFIX %3, 1', '  STBSUFFIX %4, %1',
      '  $r0 = COPY %1', '  BNEZ %bb.1, implicit $r0',
-     '  JMP8 %bb.2', 'bb.2:', '  liveins: $s7'] + end)
+     '  JMP8 %bb.2', 'bb.2:', '  liveins: $s3'] + end)
 emit('keep_address', head + [mask, '  STBSUFFIX %1, %2'] + end)
 emit('keep_compare', head + [mask, '  %3:RC = SLTUSUFFIX %2, %1',
      '  STBSUFFIX %3, %1'] + end)
 emit('keep_wide_store', head + [mask, '  STSUFFIX %2, %1, 0'] + end)
 emit('keep_mixed', head + [mask, '  STBSUFFIX %2, %1',
-     '  $r1 = COPY %2', '  RETS implicit $s7, implicit $r1'])
+     '  $r1 = COPY %2', '  RETS implicit $s3, implicit $r1'])
 emit('keep_shift_right', head + [mask, '  %3:RC = SRLISUFFIX %2, 8',
      '  STBSUFFIX %3, %1'] + end)
 emit('keep_shift_cycle', phi_head + [mask, '  JMP8 %bb.1',
-     'bb.1:', '  successors: %bb.1, %bb.2', '  liveins: $s7',
+     'bb.1:', '  successors: %bb.1, %bb.2', '  liveins: $s3',
      '  %3:RC = PHI %2, %bb.0, %4, %bb.1',
      '  %4:RC = SRLISUFFIX %3, 1', '  %5:RC = ANDISUFFIX %4, 1',
      '  STBSUFFIX %5, %1', '  $r0 = COPY %1',
      '  BNEZ %bb.1, implicit $r0', '  JMP8 %bb.2', 'bb.2:',
-     '  liveins: $s7'] + end)
+     '  liveins: $s3'] + end)
 emit('keep_undef_mask_input', head + ['  %6:RC = LDISUFFIX 7',
      '  %2:RC = ANDISUFFIX undef %6, 255', '  $r1 = COPY %2',
-     '  RETS implicit $s7, implicit $r1'])
+     '  RETS implicit $s3, implicit $r1'])
 emit('keep_undef_copy', head + ['  %6:RC = LDISUFFIX 7',
      '  %7:RC = COPY undef %6', '  %2:RC = ANDISUFFIX %7, 255',
-     '  $r1 = COPY %2', '  RETS implicit $s7, implicit $r1'])
+     '  $r1 = COPY %2', '  RETS implicit $s3, implicit $r1'])
 emit('keep_undef_other_mask', head + [mask, '  %6:RC = LDISUFFIX 7',
      '  %3:RC = ANDSUFFIX %2, undef %6', '  $r1 = COPY %3',
-     '  RETS implicit $s7, implicit $r1'])
+     '  RETS implicit $s3, implicit $r1'])
 emit('keep_long_chain', head + [mask] +
      [f'  %{i + 3}:RC = ADDISUFFIX %{i + 2}, 1' for i in range(70)] +
      ['  STBSUFFIX %72, %1'] + end)

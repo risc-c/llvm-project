@@ -30,11 +30,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     renamable $r0 = MOV renamable $r1
     renamable $r2 = MOV renamable $r0
     renamable $r1 = ADD renamable $r1, renamable $r2
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: copies32
@@ -42,11 +42,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     renamable $r0 = MOV32 renamable $r1
     renamable $r2 = MOV32 renamable $r0
     renamable $r1 = ADD32 renamable $r1, renamable $r2
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: clobbered_source
@@ -54,9 +54,9 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     renamable $r0 = MOV32 renamable $r1
     renamable $r1 = LDI32 7
     renamable $r1 = ADD32 renamable $r1, renamable $r0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...

@@ -1135,7 +1135,7 @@ static bool feedsPrivateCall(const MachineFunction &MF, int FI,
         if (I->isDebugInstr())
           continue;
         if (I->isCall()) {
-          if (I->definesRegister(RISCC::S3, &TRI) && I->readsRegister(R, &TRI))
+          if (I->definesRegister(RISCC::S7, &TRI) && I->readsRegister(R, &TRI))
             return true;
           break;
         }
@@ -1228,26 +1228,26 @@ static bool allocateSRegisters(MachineFunction &MF,
                                                                : MCRegister());
   SmallVector<MCRegister, 6> Free;
   // Prefer every caller-saved cache register before paying the entry/exit
-  // save cost of S5/S6. S7 can be free when the entry link is private or dead.
+  // save cost of S5/S6. S3 can be free when the entry link is private or dead.
   for (MCRegister Reg :
-       {RISCC::S2, RISCC::S3, RISCC::S4, RISCC::S7, RISCC::S5, RISCC::S6})
+       {RISCC::S2, RISCC::S7, RISCC::S4, RISCC::S3, RISCC::S5, RISCC::S6})
     // With ADDS, explicit operands reserve their live ranges, not the whole
     // function. Candidate-specific liveness also accounts for call clobbers.
     if (!MRI.isPhysRegUsed(Reg, /*SkipRegMaskTest=*/true) ||
         (Reg == Link && !IsLinkClobbered) || ReuseExplicit)
       Free.push_back(Reg);
 
-  // A call-only definition does not reserve S3 for the whole function.
+  // A call-only definition does not reserve S7 for the whole function.
   // Try it last, without disturbing ordinary cache placement. SpillLiveness
-  // rejects ranges crossing the call even when its regmask preserves S3.
-  bool BorrowLink = !llvm::is_contained(Free, RISCC::S3) &&
-                    MRI.use_nodbg_empty(RISCC::S3) &&
-                    llvm::all_of(MRI.def_instructions(RISCC::S3),
+  // rejects ranges crossing the call even when its regmask preserves S7.
+  bool BorrowLink = !llvm::is_contained(Free, RISCC::S7) &&
+                    MRI.use_nodbg_empty(RISCC::S7) &&
+                    llvm::all_of(MRI.def_instructions(RISCC::S7),
                                  [](const MachineInstr &MI) {
                                    return MI.isCall() && !MI.isReturn();
                                  });
   if (BorrowLink)
-    Free.push_back(RISCC::S3);
+    Free.push_back(RISCC::S7);
 
   // Flexible candidates avoid the precolored link register until its value is
   // less valuable than all the other available cache entries.
@@ -1288,7 +1288,7 @@ static bool allocateSRegisters(MachineFunction &MF,
                  return A.second == Reg &&
                         Spills.Conflicts[C.FrameIndex].test(A.first);
                }) &&
-               (!BorrowLink || Reg != RISCC::S3 ||
+               (!BorrowLink || Reg != RISCC::S7 ||
                 feedsPrivateCall(MF, C.FrameIndex, TRI));
       });
       if (It != Free.end())
@@ -1297,10 +1297,10 @@ static bool allocateSRegisters(MachineFunction &MF,
     }
 
     auto SRegIt = llvm::find_if(Free, [&](MCRegister Reg) {
-      if (BorrowLink && Reg == RISCC::S3)
+      if (BorrowLink && Reg == RISCC::S7)
         return false;
-      return (Reg == RISCC::S2 || Reg == RISCC::S3 || Reg == RISCC::S4 ||
-              Reg == RISCC::S7) &&
+      return (Reg == RISCC::S2 || Reg == RISCC::S7 || Reg == RISCC::S4 ||
+              Reg == RISCC::S3) &&
              (!ReuseExplicit ||
               !MRI.isPhysRegUsed(Reg, /*SkipRegMaskTest=*/true)) &&
              !UsedBySpill(Reg) && isPreservedByAllCalls(MF, Reg, TRI);

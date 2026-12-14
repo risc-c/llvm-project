@@ -99,7 +99,7 @@ define i16 @guarded(i16 %x, i16 %count, i1 %take) {
 ; ASM: ldi r1, 0
 ; ASM-NEXT: ret
 ; ASM: [[SHIFT]]:
-; ASM: jall s7, __riscc_lshrhi_fast
+; ASM: jall s3, __riscc_lshrhi_fast
 entry:
   br i1 %take, label %shift, label %done
 shift:

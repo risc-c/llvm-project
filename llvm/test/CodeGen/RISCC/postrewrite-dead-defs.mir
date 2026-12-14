@@ -41,7 +41,7 @@
 # CHECK-LABEL: name: successor_live
 # CHECK: $r1 = LDPC %const.0
 # CHECK: bb.1:
-# CHECK: RETS implicit $s7, implicit $r1
+# CHECK: RETS implicit $s3, implicit $r1
 --- |
   target triple = "riscc-none-elf"
   define void @dead_literal() { ret void }
@@ -57,10 +57,10 @@ constants:
   - { id: 0, value: 'i32 305419896', alignment: 4 }
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     dead $r0 = LDPC %const.0 :: (load (s32) from constant-pool)
     $r1 = LDI32 7
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: live_literal
@@ -70,9 +70,9 @@ constants:
   - { id: 0, value: 'i32 305419896', alignment: 4 }
 body: |
   bb.0:
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 ---
 name: preserved_effects
@@ -80,13 +80,13 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $r3, $r7, $s7
+    liveins: $r1, $r2, $r3, $r7, $s3
     $r4 = LDI32 99
     $r0 = LD32 $r1, 0 :: (volatile load (s32))
     ST32 $r2, $r1, 0 :: (store (s32))
     $s2 = MTS $r3
     $r7 = ADDI32 $r7, 4
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: successor_live
@@ -97,10 +97,10 @@ constants:
 body: |
   bb.0:
     successors: %bb.1
-    liveins: $s7
+    liveins: $s3
     $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
     JMP8 %bb.1
   bb.1:
-    liveins: $r1, $s7
-    RETS implicit $s7, implicit $r1
+    liveins: $r1, $s3
+    RETS implicit $s3, implicit $r1
 ...

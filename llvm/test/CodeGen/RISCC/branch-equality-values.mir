@@ -112,17 +112,17 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     CMPI32 $r3, 5, implicit-def $r0
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
+    liveins: $s3
     $r3 = LDI32 5
     CMPI32 $r3, 5, implicit-def $r0
-    RETS implicit $s7, implicit $r0, implicit $r3
+    RETS implicit $s3, implicit $r0, implicit $r3
 ...
 ---
 name: fallthrough_zero
@@ -130,16 +130,16 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     BNEZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
+    liveins: $s3
     $r0 = LDI32 0
-    RETS implicit $s7, implicit $r0
+    RETS implicit $s3, implicit $r0
   bb.2:
-    liveins: $s7
+    liveins: $s3
     $r0 = LDI32 0
-    RETS implicit $s7, implicit $r0
+    RETS implicit $s3, implicit $r0
 ...
 ---
 name: source_clobber
@@ -147,17 +147,17 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     CMPI32 $r3, 5, implicit-def $r0
     $r3 = LDI32 9
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
+    liveins: $s3
     $r3 = LDI32 5
-    RETS implicit $s7, implicit $r3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name: condition_clobber
@@ -165,17 +165,17 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r3, $r6, $s7
+    liveins: $r3, $r6, $s3
     CMPI32 $r3, 5, implicit-def $r0
     $r0 = LD32 $r6, 0
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
+    liveins: $s3
     $r3 = LDI32 5
-    RETS implicit $s7, implicit $r3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name: join_agrees
@@ -183,22 +183,22 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     CMPI32 $r3, 5, implicit-def $r0
     BNEZ %bb.2, implicit $r0
   bb.1:
     successors: %bb.3
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     JMP8 %bb.3
   bb.2:
     successors: %bb.3
-    liveins: $s7
+    liveins: $s3
     $r3 = LDI32 5
     JMP8 %bb.3
   bb.3:
-    liveins: $s7
+    liveins: $s3
     $r3 = LDI32 5
-    RETS implicit $s7, implicit $r3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name: join_disagrees
@@ -206,22 +206,22 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     CMPI32 $r3, 5, implicit-def $r0
     BNEZ %bb.2, implicit $r0
   bb.1:
     successors: %bb.3
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     JMP8 %bb.3
   bb.2:
     successors: %bb.3
-    liveins: $s7
+    liveins: $s3
     $r3 = LDI32 6
     JMP8 %bb.3
   bb.3:
-    liveins: $s7
+    liveins: $s3
     $r3 = LDI32 5
-    RETS implicit $s7, implicit $r3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name: backedge
@@ -229,17 +229,17 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     CMPI32 $r3, 5, implicit-def $r0
     BNEZ %bb.2, implicit $r0
   bb.1:
     successors: %bb.1, %bb.2
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     $r3 = LDI32 5
     BNEZ %bb.1, implicit $r0
   bb.2:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 ---
 name: sign_branch
@@ -247,15 +247,15 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     BLTZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
+    liveins: $s3
     $r0 = LDI32 0
-    RETS implicit $s7, implicit $r0
+    RETS implicit $s3, implicit $r0
 ...
 ---
 name: multiple_conditions
@@ -263,16 +263,16 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r0, $s7
+    liveins: $r0, $s3
     BEQZ %bb.2, implicit $r0
     BNEZ %bb.1, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
+    liveins: $s3
     $r0 = LDI32 0
-    RETS implicit $s7, implicit $r0
+    RETS implicit $s3, implicit $r0
 ...
 ---
 name: speed
@@ -280,16 +280,16 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     CMPI32 $r3, 5, implicit-def $r0
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
+    liveins: $s3
     $r3 = LDI32 5
-    RETS implicit $s7, implicit $r3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name: call_before_branch
@@ -299,15 +299,15 @@ body: |
     successors: %bb.1, %bb.2
     liveins: $r2, $r3
     CMPI32 $r3, 5, implicit-def $r0
-    CALL32 $r2, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL32 $r2, csr_riscc, implicit-def $s3, implicit-def $r0
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
+    liveins: $s3
     $r3 = LDI32 5
-    RETS implicit $s7, implicit $r3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name: call_after_branch
@@ -315,17 +315,17 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r2, $r3, $s7
+    liveins: $r2, $r3, $s3
     CMPI32 $r3, 5, implicit-def $r0
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
     liveins: $r2
-    CALL32 $r2, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL32 $r2, csr_riscc, implicit-def $s3, implicit-def $r0
     $r3 = LDI32 5
-    RETS implicit $s7, implicit $r3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name: call_preserved
@@ -333,17 +333,17 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r2, $r4, $s7
+    liveins: $r2, $r4, $s3
     CMPI32 $r4, 5, implicit-def $r0
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
     liveins: $r2
-    CALL32 $r2, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL32 $r2, csr_riscc, implicit-def $s3, implicit-def $r0
     $r4 = LDI32 5
-    RETS implicit $s7, implicit $r4
+    RETS implicit $s3, implicit $r4
 ...
 ---
 name: spill_cache_alias
@@ -351,18 +351,18 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     $s2 = MTS $r3
     CMPI32 $r3, 5, implicit-def $r0
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s2, $s7
+    liveins: $s2, $s3
     $r3 = LDI32 5
     $r1 = MFS $s2
-    RETS implicit $s7, implicit $r1, implicit $r3
+    RETS implicit $s3, implicit $r1, implicit $r3
 ...
 ---
 name: native_wrap
@@ -370,17 +370,17 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     CMPI32 $r3, -1, implicit-def $r0
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     $r3 = ADDI32 $r3, 1
     $r3 = LDI32 0
-    RETS implicit $s7, implicit $r3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name: explicit_false_edge
@@ -388,17 +388,17 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     CMPI32 $r3, 5, implicit-def $r0
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.2
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
+    liveins: $s3
     $r3 = LDI32 5
-    RETS implicit $s7, implicit $r3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name: inline_asm_clobber
@@ -406,17 +406,17 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     CMPI32 $r3, 5, implicit-def $r0
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
+    liveins: $s3
     INLINEASM &"", 1, 12, implicit-def $r3
     $r3 = LDI32 5
-    RETS implicit $s7, implicit $r3
+    RETS implicit $s3, implicit $r3
 ...
 ---
 name: asynchronous_source
@@ -424,14 +424,14 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $s7
+    liveins: $s3
     $r0 = MFS $s0
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.2:
-    liveins: $s7
+    liveins: $s3
     $r1 = MFS $s0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...

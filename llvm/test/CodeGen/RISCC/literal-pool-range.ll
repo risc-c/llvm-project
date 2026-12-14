@@ -34,7 +34,7 @@ define void @long_call_block() {
 ; CHECK-LABEL: long_call_block:
 ; CHECK:       .zero 300
 ; CHECK:       ldpc r0, [[LITERAL:.Ltmp[0-9]+]]
-; CHECK-NEXT:  jalr s7, r0
+; CHECK-NEXT:  jalr s3, r0
 ; CHECK-NEXT:  jmp8 [[CONTINUE:.LBB[0-9_]+]]
 ; CHECK:       .p2align 2
 ; CHECK:       [[LITERAL]]:
@@ -81,7 +81,7 @@ define void @long_tail_block() {
 define void @aligned_function() align 4096 {
 ; CHECK-LABEL: aligned_function:
 ; CHECK:       ldpc r0, [[LITERAL:.Ltmp[0-9]+]]
-; CHECK-NEXT:  jalr s7, r0
+; CHECK-NEXT:  jalr s3, r0
 ; CHECK-NEXT:  jmp8 [[CONTINUE:.LBB[0-9_]+]]
 ; CHECK:       [[LITERAL]]:
 ; CHECK-NEXT:  .long {{(call_target\()?}}callee{{\)?}}

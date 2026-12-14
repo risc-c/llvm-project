@@ -307,11 +307,11 @@ bool selectLinks(Module &M) {
     }
   }
 
-  // Ordinary private calls use S3, leaving a public caller's S7 untouched
+  // Ordinary private calls use S7, leaving a public caller's S3 untouched
   // when the callee preserves it. A local function reached exclusively by
-  // sibling transfers can instead inherit S7 from public callers, removing
-  // both link-copy instructions without consuming a GPR. Keep S3 throughout
-  // any tail-only chain also reachable from an S3 entry. This fixed point
+  // sibling transfers can instead inherit S3 from public callers, removing
+  // both link-copy instructions without consuming a GPR. Keep S7 throughout
+  // any tail-only chain also reachable from an S7 entry. This fixed point
   // handles recursive tail-call components and is independent of IR order.
   while (!Worklist.empty()) {
     Function *Caller = Worklist.pop_back_val();
@@ -327,7 +327,7 @@ bool selectLinks(Module &M) {
   for (Function &F : M) {
     // Recompute after IR optimization/LTO, before per-function codegen can
     // change the call graph. Never trust a stale object-private annotation.
-    StringRef Link = PrivateLink.contains(&F) ? "s3" : "s7";
+    StringRef Link = PrivateLink.contains(&F) ? "s7" : "s3";
     if (F.getFnAttribute("riscc-link-register").getValueAsString() != Link) {
       F.addFnAttr("riscc-link-register", Link);
       Changed = true;

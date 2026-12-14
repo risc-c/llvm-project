@@ -4,7 +4,7 @@
 # RUN: sed 's/) {/) optsize {/' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32,+adds -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
 # RUN: sed '/^    %7:gpr32 = LD32/d; /^    ST32 %7/d' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32,+adds -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
 # RUN: sed 's/0x78000000/0x60000000/; s/0x08000000/0x20000000/; /^    %0:gpr32 = COPY/a\    $s6 = COPY %0' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32,+adds -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=PAID
-# RUN: sed '/^    ST32 %7/a\    CALL32 %0, implicit-def $s7, implicit-def $r0' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32,+adds -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed '/^    ST32 %7/a\    CALL32 %0, implicit-def $s3, implicit-def $r0' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32,+adds -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
 
 # The header needs all seven GPRs but the latch only needs two. An
 # invariant literal would be rematerialized at the latch. A four-trip loop
@@ -39,12 +39,12 @@ constants:
   - { id: 0, value: 'i32 74565', alignment: 4 }
 body: |
   bb.0.entry:
-    liveins: $r1, $s2, $s3, $s4, $s7
+    liveins: $r1, $s2, $s7, $s4, $s3
     %0:gpr32 = COPY $r1
     %1:gpr32 = LDPC %const.0 :: (load (s32) from constant-pool)
     JMP8 %bb.1
   bb.1.header:
-    liveins: $s2, $s3, $s4, $s7
+    liveins: $s2, $s7, $s4, $s3
     %2:gpr32 = LD32 %0, 0
     %3:gpr32 = LD32 %0, 4
     %4:gpr32 = LD32 %0, 8
@@ -60,12 +60,12 @@ body: |
     JMP8 %bb.2
   bb.2.latch:
     successors: %bb.1(0x78000000), %bb.3(0x08000000)
-    liveins: $s2, $s3, $s4, $s7
+    liveins: $s2, $s7, $s4, $s3
     %8:gpr32 = ADD32 %1, %0
     CMPI32 %8, 0, implicit-def $r0
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.3
   bb.3.exit:
-    liveins: $s2, $s3, $s4, $s7
-    RETS implicit $s7, implicit $s2, implicit $s3, implicit $s4
+    liveins: $s2, $s7, $s4, $s3
+    RETS implicit $s3, implicit $s2, implicit $s7, implicit $s4
 ...

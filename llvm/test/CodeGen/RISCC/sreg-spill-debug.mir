@@ -32,16 +32,16 @@ stack:
 body: |
   bb.0:
     successors: %bb.1
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     ST killed $r1, %stack.0, 0
     DBG_VALUE %stack.0, 0, !5, !DIExpression(), debug-location !7
     JMP8 %bb.1
   bb.1:
     successors: %bb.2
-    liveins: $s7
+    liveins: $s3
     JMP8 %bb.2
   bb.2:
-    liveins: $s7
+    liveins: $s3
     $r1 = LD %stack.0, 0
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...

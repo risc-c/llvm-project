@@ -12,7 +12,7 @@ define i16 @left_pair(i16 %x) optsize {
 ; CHECK-NOT: or {{r[0-9]}}
 ; CHECK: fsr1
 ; CHECK: xor
-; CHECK: ret s7
+; CHECK: ret s3
   %a = call i16 @llvm.fshl.i16(i16 %x, i16 %x, i16 7)
   %b = call i16 @llvm.fshl.i16(i16 %x, i16 %x, i16 8)
   %r = xor i16 %a, %b
@@ -27,7 +27,7 @@ define i16 @right_pair(i16 %x) minsize optsize {
 ; CHECK-NOT: or {{r[0-9]}}
 ; CHECK: fsl1
 ; CHECK: sub
-; CHECK: ret s7
+; CHECK: ret s3
   %a = call i16 @llvm.fshl.i16(i16 %x, i16 %x, i16 -8)
   %b = call i16 @llvm.fshr.i16(i16 %x, i16 %x, i16 7)
   %r = sub i16 %a, %b
@@ -40,7 +40,7 @@ define i16 @unaligned_pair(i16 %x) optsize {
 ; CHECK-LABEL: unaligned_pair:
 ; CHECK: fs{{[lr]}}1
 ; CHECK: add
-; CHECK: ret s7
+; CHECK: ret s3
   %a = call i16 @llvm.fshl.i16(i16 %x, i16 %x, i16 5)
   %b = call i16 @llvm.fshl.i16(i16 %x, i16 %x, i16 6)
   %r = add i16 %a, %b
@@ -50,7 +50,7 @@ define i16 @unaligned_pair(i16 %x) optsize {
 define i16 @speed(i16 %x) {
 ; CHECK-LABEL: speed:
 ; CHECK-NOT: fs{{[lr]}}1
-; CHECK: ret s7
+; CHECK: ret s3
   %a = call i16 @llvm.fshl.i16(i16 %x, i16 %x, i16 7)
   %b = call i16 @llvm.fshl.i16(i16 %x, i16 %x, i16 8)
   %r = xor i16 %a, %b
@@ -60,7 +60,7 @@ define i16 @speed(i16 %x) {
 define i16 @other_shift_user(i16 %x) optsize {
 ; CHECK-LABEL: other_shift_user:
 ; CHECK-NOT: fs{{[lr]}}1
-; CHECK: ret s7
+; CHECK: ret s3
   %a = call i16 @llvm.fshl.i16(i16 %x, i16 %x, i16 7)
   %b = call i16 @llvm.fshl.i16(i16 %x, i16 %x, i16 8)
   %c = add i16 %a, %b
@@ -72,7 +72,7 @@ define i16 @other_shift_user(i16 %x) optsize {
 define i16 @nonadjacent(i16 %x) optsize {
 ; CHECK-LABEL: nonadjacent:
 ; CHECK-NOT: fs{{[lr]}}1
-; CHECK: ret s7
+; CHECK: ret s3
   %a = call i16 @llvm.fshl.i16(i16 %x, i16 %x, i16 6)
   %b = call i16 @llvm.fshl.i16(i16 %x, i16 %x, i16 8)
   %r = xor i16 %a, %b

@@ -8,7 +8,7 @@ define i32 @byte_mask(i32 %x) {
 ; RC32-NEXT:  ; %bb.0:
 ; RC32-NEXT:  andi r1, 255
 ; RC32-NEXT:  slli r1, r1, 8
-; RC32-NEXT:  ret s7
+; RC32-NEXT:  ret s3
   %shift = shl i32 %x, 8
   %masked = and i32 %shift, 65283
   ret i32 %masked
@@ -18,7 +18,7 @@ define i32 @byte_mask_size(i32 %x) optsize {
 ; RC32-LABEL: byte_mask_size:
 ; RC32:       andi r1, 255
 ; RC32-NEXT:  slli r1, r1, 3
-; RC32-NEXT:  ret s7
+; RC32-NEXT:  ret s3
   %shift = shl i32 %x, 3
   %masked = and i32 %shift, 2040
   ret i32 %masked
@@ -30,7 +30,7 @@ define i64 @wide_byte_mask(i64 %x) {
 ; RC32:       andi r1, 255
 ; RC32-NEXT:  slli r1, r1, 8
 ; RC32-NEXT:  ldi r2, 0
-; RC32-NEXT:  ret s7
+; RC32-NEXT:  ret s3
   %shift = shl i64 %x, 8
   %masked = and i64 %shift, 65280
   ret i64 %masked

@@ -17,7 +17,7 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     ; RC16-LABEL: name: bytes
     ; RC16-NOT: MOV
     ; RC16: $r2 = ADDI killed $r2, 5
@@ -39,7 +39,7 @@ body: |
     $r3 = SLLI $r3, 2
     $r2 = ADDI $r2, 7
     $r2 = LDB $r2 :: (load (s8))
-    RETS implicit $s7, implicit $r1, implicit $r2, implicit $r3
+    RETS implicit $s3, implicit $r1, implicit $r2, implicit $r3
 ...
 ---
 name: observed_base
@@ -47,7 +47,7 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     ; RC16-LABEL: name: observed_base
     ; RC16: $r4 = MOV $r1
     ; RC16: $r1 = ADDI killed $r1, 4
@@ -57,7 +57,7 @@ body: |
     $r0 = ADD $r1, $r4
     $r1 = ADDI $r1, 4
     $r1 = LDB $r1 :: (load (s8))
-    RETS implicit $s7, implicit $r0, implicit $r1
+    RETS implicit $s3, implicit $r0, implicit $r1
 ...
 ---
 name: escaped_address
@@ -65,7 +65,7 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     ; RC16-LABEL: name: escaped_address
     ; RC16: $r4 = MOV $r1
     ; RC16: $r1 = ADDI killed $r1, 4
@@ -74,7 +74,7 @@ body: |
     $r0 = LDB $r4 :: (load (s8))
     $r1 = ADDI $r1, 4
     $r1 = LDB $r1 :: (load (s8))
-    RETS implicit $s7, implicit $r0, implicit $r1, implicit $r4
+    RETS implicit $s3, implicit $r0, implicit $r1, implicit $r4
 ...
 ---
 name: load_gap
@@ -82,7 +82,7 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     ; Removing the copy would put the consumer right after the first load.
     ; RC16-LABEL: name: load_gap
     ; RC16: $r0 = LDB $r1
@@ -99,7 +99,7 @@ body: |
     $r4 = SLLI $r4, 2
     $r1 = ADDI $r1, 2
     $r1 = LDB $r1 :: (load (s8))
-    RETS implicit $s7, implicit $r0, implicit $r1, implicit $r4
+    RETS implicit $s3, implicit $r0, implicit $r1, implicit $r4
 ...
 ---
 name: small
@@ -107,7 +107,7 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     ; RC16-LABEL: name: small
     ; RC16: $r4 = MOV $r1
     ; RC16: $r1 = ADDI killed $r1, 4
@@ -117,7 +117,7 @@ body: |
     $r4 = SLLI $r4, 2
     $r1 = ADDI $r1, 4
     $r1 = LDB $r1 :: (load (s8))
-    RETS implicit $s7, implicit $r1, implicit $r4
+    RETS implicit $s3, implicit $r1, implicit $r4
 ...
 #--- rc32.mir
 --- |
@@ -131,7 +131,7 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r5, $s7
+    liveins: $r5, $s3
     ; RC32-LABEL: name: descending
     ; RC32-NOT: MOV32
     ; RC32: $r5 = ADDI32 killed $r5, 12
@@ -145,7 +145,7 @@ body: |
     $r0 = SLLI32 $r0, 3
     $r5 = ADDI32 $r5, 10
     $r3 = LDHS $r5 :: (load (s16))
-    RETS implicit $s7, implicit $r0, implicit $r3, implicit $r5
+    RETS implicit $s3, implicit $r0, implicit $r3, implicit $r5
 ...
 ---
 name: original_base
@@ -153,7 +153,7 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r6, $s7
+    liveins: $r6, $s3
     ; RC32-LABEL: name: original_base
     ; RC32-NOT: MOV32
     ; RC32: $r2 = LDB32 $r6
@@ -170,5 +170,5 @@ body: |
     $r4 = SLLI32 $r4, 6
     $r6 = ADDI32 $r6, 2
     $r6 = LDB32 $r6 :: (load (s8))
-    RETS implicit $s7, implicit $r2, implicit $r4, implicit $r6
+    RETS implicit $s3, implicit $r2, implicit $r4, implicit $r6
 ...

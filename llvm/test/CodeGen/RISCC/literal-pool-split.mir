@@ -66,7 +66,7 @@ def block(number, successors, loads, tail=0, branch=None):
     print(f'  bb.{number}:')
     if successors:
         print('    successors: ' + ', '.join(f'%bb.{n}' for n in successors))
-    print('    liveins: $s7')
+    print('    liveins: $s3')
     for padding, value in loads:
         for _ in range(padding):
             print('    $r0 = LDI32 0')
@@ -90,7 +90,7 @@ if duplicate:
     block(5, [6], [(71, 4), (9, 4), (15, 2)], 10, 'JMP8 %bb.6')
     block(6, [7], [(2, 4), (50, 0), (9, 3), (8, 3), (9, 2), (0, 0),
                    (24, 2), (0, 3)])
-    block(7, [], [(18, 2), (0, 2)], branch='RETS implicit $s7')
+    block(7, [], [(18, 2), (0, 2)], branch='RETS implicit $s3')
 else:
     block(0, [1], [(0, 2), (89, 4), (17, 1)], 29, 'JMP8 %bb.1')
     block(1, [2], [(21, 2), (0, 6), (70, 1), (21, 0), (30, 6)], 4, 'JMP8 %bb.2')
@@ -98,5 +98,5 @@ else:
     block(3, [4], [(6, 5), (2, 6), (0, 1), (17, 5), (0, 3),
                    (7, 7), (0, 4), (1, 7)], 2, 'JMP8 %bb.4')
     block(4, [5, 0], [(0, 3), (0, 5), (0, 2)], 1, 'BNEZ %bb.0, implicit $r0')
-    block(5, [], [(0, 4), (0, 2), (0, 0), (0, 6)], branch='RETS implicit $s7')
+    block(5, [], [(0, 4), (0, 2), (0, 0), (0, 6)], branch='RETS implicit $s3')
 print('...')

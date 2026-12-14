@@ -7,7 +7,7 @@
 # HEADER:      Class: 32-bit (0x1)
 # HEADER:      DataEncoding: LittleEndian
 # HEADER:      Machine: EM_RISCC (0xC8C8)
-# HEADER:      EF_RISCC_ABI_V0 (0x1)
+# HEADER:      EF_RISCC_ABI_V1 (0x2)
 # HEADER:      EF_RISCC_PROFILE_FULL (0x10)
 
 # CONTENTS:      Contents of section .text:
@@ -20,7 +20,7 @@ FileHeader:
   Data:    ELFDATA2LSB
   Type:    ET_REL
   Machine: EM_RISCC
-  Flags:   [ EF_RISCC_ABI_V0, EF_RISCC_PROFILE_FULL ]
+  Flags:   [ EF_RISCC_ABI_V1, EF_RISCC_PROFILE_FULL ]
 Sections:
   - Name:    .text
     Type:    SHT_PROGBITS

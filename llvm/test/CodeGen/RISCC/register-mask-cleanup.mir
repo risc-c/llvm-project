@@ -15,7 +15,7 @@ body: |
     %2:gpr32 = LDPC %const.0
     %3:gpr32 = AND32 %1, %2
     $r1 = COPY %3
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 # CHECK-LABEL: name: half_mask
 # CHECK: %3:gpr32 = COPY %1
@@ -34,7 +34,7 @@ body: |
     %2:gpr32 = LDPC %const.0
     %3:gpr32 = AND32 %2, %1
     $r1 = COPY %3
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 # CHECK-LABEL: name: commuted_half_mask
 # CHECK: %3:gpr32 = COPY %1
@@ -53,7 +53,7 @@ body: |
     %2:gpr32 = LDPC %const.0
     %3:gpr32 = AND32 %1, %2
     $r1 = COPY %3
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 # CHECK-LABEL: name: retain_narrower_mask
 # CHECK: %3:gpr32 = AND32 %1, %2
@@ -71,7 +71,7 @@ body: |
     %2:gpr32 = LDPC %const.0
     %3:gpr32 = AND32 %1, %2
     $r1 = COPY %3
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 # CHECK-LABEL: name: retain_signed_mask
 # CHECK: %3:gpr32 = AND32 %1, %2

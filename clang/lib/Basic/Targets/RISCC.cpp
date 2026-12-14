@@ -165,6 +165,7 @@ void RISCCTargetInfo::getTargetDefines(const LangOptions &Opts,
                                        MacroBuilder &Builder) const {
   Builder.defineMacro("__riscc__");
   Builder.defineMacro("__RISCC__");
+  Builder.defineMacro("__RISCC_ABI__", CPU == "nano" ? "0" : "1");
   Builder.defineMacro("__RISCC_XLEN__", IsRC32 ? "32" : "16");
   if (IsRC32)
     Builder.defineMacro("__RISCC_RC32__");

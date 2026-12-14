@@ -41,9 +41,9 @@ body: |
   bb.0:
     liveins: $r1, $r4
     $r5 = MOV $r4
-    CALL $r1, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL $r1, csr_riscc, implicit-def $s3, implicit-def $r0
     $r5 = MOV $r4
-    RETS implicit $s7, implicit $r5
+    RETS implicit $s3, implicit $r5
 ...
 ---
 name: caller_clobbered
@@ -52,9 +52,9 @@ body: |
   bb.0:
     liveins: $r1, $r4
     $r2 = MOV $r4
-    CALL $r1, csr_riscc, implicit-def $s7, implicit-def $r0
+    CALL $r1, csr_riscc, implicit-def $s3, implicit-def $r0
     $r2 = MOV $r4
-    RETS implicit $s7, implicit $r2
+    RETS implicit $s3, implicit $r2
 ...
 ---
 name: explicit_clobber
@@ -63,9 +63,9 @@ body: |
   bb.0:
     liveins: $r1, $r4
     $r5 = MOV $r4
-    CALL $r1, csr_riscc, implicit-def $s7, implicit-def $r0, implicit-def $r5
+    CALL $r1, csr_riscc, implicit-def $s3, implicit-def $r0, implicit-def $r5
     $r5 = MOV $r4
-    RETS implicit $s7, implicit $r5
+    RETS implicit $s3, implicit $r5
 ...
 ---
 name: missing_mask
@@ -74,7 +74,7 @@ body: |
   bb.0:
     liveins: $r1, $r4
     $r5 = MOV $r4
-    CALL $r1, implicit-def $s7, implicit-def $r0
+    CALL $r1, implicit-def $s3, implicit-def $r0
     $r5 = MOV $r4
-    RETS implicit $s7, implicit $r5
+    RETS implicit $s3, implicit $r5
 ...

@@ -276,8 +276,8 @@ class RISCCConstantIslands {
       return 1;
     case RISCC::CALL32_LITERAL:
     case RISCC::TAIL32_LITERAL:
-    case RISCC::LINK_S3_CALL32_LITERAL:
-    case RISCC::LINK_S3_TAIL32_LITERAL:
+    case RISCC::LINK_S7_CALL32_LITERAL:
+    case RISCC::LINK_S7_TAIL32_LITERAL:
       return 0;
     default:
       return -1;
@@ -1545,8 +1545,8 @@ public:
       for (MachineInstr &MI : MBB) {
         if (MI.getOpcode() != RISCC::CALL32_LITERAL &&
             MI.getOpcode() != RISCC::TAIL32_LITERAL &&
-            MI.getOpcode() != RISCC::LINK_S3_CALL32_LITERAL &&
-            MI.getOpcode() != RISCC::LINK_S3_TAIL32_LITERAL)
+            MI.getOpcode() != RISCC::LINK_S7_CALL32_LITERAL &&
+            MI.getOpcode() != RISCC::LINK_S7_TAIL32_LITERAL)
           continue;
         MachineOperand &Target = MI.getOperand(0);
         RISCCConstantPoolSymbol *Value;

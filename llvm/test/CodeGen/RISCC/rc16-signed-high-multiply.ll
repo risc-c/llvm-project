@@ -13,7 +13,7 @@ define i16 @signed_div(i16 %value) {
 ; SOFT:      mul
 ; MDU:       mulhu
 ; ALL-NOT:   jall
-; ALL:       ret s7
+; ALL:       ret s3
   %result = sdiv i16 %value, 26
   ret i16 %result
 }
@@ -24,7 +24,7 @@ define i16 @signed_div_negative(i16 %value) {
 ; SOFT:      mul
 ; MDU:       mulhu
 ; ALL-NOT:   jall
-; ALL:       ret s7
+; ALL:       ret s3
   %result = sdiv i16 %value, -26
   ret i16 %result
 }
@@ -36,7 +36,7 @@ define i16 @unsigned_div(i16 %value) {
 ; SOFT:      mul
 ; MDU:       mulhu
 ; ALL-NOT:   jall
-; ALL:       ret s7
+; ALL:       ret s3
   %result = udiv i16 %value, 26
   ret i16 %result
 }

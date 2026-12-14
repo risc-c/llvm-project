@@ -478,7 +478,7 @@ static void fillLoadGaps(MachineBasicBlock &BB, BatchAAResults *AA) {
     // another load, this preserves memory order even for aliasing loads.
     if (Use->getOpcode() == RISCC::MTS && Plain(*Use)) {
       Register S = Use->getOperand(0).getReg();
-      if (S == RISCC::S0 || S == RISCC::S1 || S == RISCC::S7)
+      if (S == RISCC::S0 || S == RISCC::S1 || S == RISCC::S3)
         continue;
       bool Overwritten = false;
       unsigned Distance = 0;

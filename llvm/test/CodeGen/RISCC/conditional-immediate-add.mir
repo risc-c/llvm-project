@@ -23,7 +23,7 @@
 # CHECK: bb.2:
 # CHECK: $r4 = ADD{{(32)?}} {{(killed )?}}$r4, {{(killed )?}}$r3
 # CHECK: bb.3:
-# CHECK: liveins: $r4, $r5, $s7
+# CHECK: liveins: $r4, $r5, $s3
 # CHECK: $r5 = ADDI
 # CHECK-NEXT: RETS
 # KEEP-LABEL: name: store_old
@@ -36,21 +36,21 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r0, $r3, $r4, $r5, $s7
+    liveins: $r0, $r3, $r4, $r5, $s3
     BNEZ %bb.2, implicit $r0
   bb.1:
-    liveins: $r4, $r5, $s7
+    liveins: $r4, $r5, $s3
     $r3 = LDI 127
     ST $r4, $r5, 0
     JMP8 %bb.3
   bb.2:
-    liveins: $r3, $r4, $r5, $s7
+    liveins: $r3, $r4, $r5, $s3
     $r3 = ADDI $r3, 5
   bb.3:
-    liveins: $r3, $r4, $r5, $s7
+    liveins: $r3, $r4, $r5, $s3
     $r5 = ADDI $r5, 2
     $r4 = ADD $r4, $r3
-    RETS implicit $s7, implicit $r4, implicit $r5
+    RETS implicit $s3, implicit $r4, implicit $r5
 ...
 # Commuted add, constant on fallthrough, later use of a different definition.
 # CHECK-LABEL: name: redefined
@@ -61,7 +61,7 @@ body: |
 # CHECK-NOT: LDI
 # CHECK: $r1 = ADDI{{(32)?}} {{(killed )?}}$r1, 23
 # CHECK: bb.3:
-# CHECK: liveins: $r1, $s7
+# CHECK: liveins: $r1, $s3
 # CHECK-NOT: ADD
 # CHECK: $r0 = LDI{{(32)?}} 9
 ---
@@ -70,19 +70,19 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r0, $r1, $s7
+    liveins: $r0, $r1, $s3
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $r0, $r1, $s7
+    liveins: $r0, $r1, $s3
     JMP8 %bb.3
   bb.2:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r0 = LDI 23
   bb.3:
-    liveins: $r0, $r1, $s7
+    liveins: $r0, $r1, $s3
     $r1 = ADD $r0, $r1
     $r0 = LDI 9
-    RETS implicit $s7, implicit $r1, implicit $r0
+    RETS implicit $s3, implicit $r1, implicit $r0
 ...
 # CHECK-LABEL: name: live_out
 # CHECK: $r2 = LDI{{(32)?}} 17
@@ -94,21 +94,21 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r0, $r1, $r2, $s7
+    liveins: $r0, $r1, $r2, $s3
     BNEZ %bb.2, implicit $r0
   bb.1:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r2 = LDI 17
     JMP8 %bb.3
   bb.2:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r2 = ADDI $r2, 1
   bb.3:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r1 = ADD $r2, $r1
   bb.4:
-    liveins: $r1, $r2, $s7
-    RETS implicit $s7, implicit $r1, implicit $r2
+    liveins: $r1, $r2, $s3
+    RETS implicit $s3, implicit $r1, implicit $r2
 ...
 # CHECK-LABEL: name: observed_constant
 # CHECK: $r2 = LDI{{(32)?}} 36
@@ -120,20 +120,20 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r0, $r1, $r2, $s7
+    liveins: $r0, $r1, $r2, $s3
     BNEZ %bb.2, implicit $r0
   bb.1:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r2 = LDI 36
     ST $r2, $r1, 0
     JMP8 %bb.3
   bb.2:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r2 = ADDI $r2, 7
   bb.3:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r1 = ADD $r1, $r2
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 # CHECK-LABEL: name: observed_accumulator
 # CHECK: $r2 = LDI{{(32)?}} 51
@@ -146,20 +146,20 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r0, $r1, $r2, $s7
+    liveins: $r0, $r1, $r2, $s3
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r2 = LDI 51
     JMP8 %bb.3
   bb.2:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r2 = ADDI $r2, 3
   bb.3:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     ST $r1, $r1, 0
     $r1 = ADD $r1, $r2
-    RETS implicit $s7, implicit $r1
+    RETS implicit $s3, implicit $r1
 ...
 # CHECK-LABEL: name: side_exit
 # CHECK: $r2 = LDI{{(32)?}} 42
@@ -171,20 +171,20 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r0, $r1, $r2, $s7
+    liveins: $r0, $r1, $r2, $s3
     BNEZ %bb.2, implicit $r0
   bb.1:
-    liveins: $r1, $s7
+    liveins: $r1, $s3
     $r2 = LDI 42
     JMP8 %bb.3
   bb.2:
-    liveins: $r0, $r1, $r2, $s7
+    liveins: $r0, $r1, $r2, $s3
     $r0 = ADDI $r0, -1
     BEQZ %bb.4, implicit $r0
   bb.3:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r1 = ADD $r2, $r1
   bb.4:
-    liveins: $r1, $s7
-    RETS implicit $s7, implicit $r1
+    liveins: $r1, $s3
+    RETS implicit $s3, implicit $r1
 ...

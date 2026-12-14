@@ -33,29 +33,29 @@ name: alu
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r3 = ADD32 $r1, $r2
     CMPI32 $r1, 5, implicit-def $r0
     BEQZ %bb.1, implicit $r0
   bb.1:
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     ST32 $r3, $r7, 0
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 ---
 name: load
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r3 = ADD32 $r1, $r2
     $r4 = SUB32 $r1, $r2
     $r0 = LD32 $r1, 0
     BEQZ %bb.1, implicit $r0
   bb.1:
-    liveins: $r3, $r4, $s7
+    liveins: $r3, $r4, $s3
     ST32 $r3, $r4, 0
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 
 ---
@@ -63,13 +63,13 @@ name: dependent
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r1 = ADD32 $r1, $r2
     CMPI32 $r1, 5, implicit-def $r0
     BEQZ %bb.1, implicit $r0
   bb.1:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...
 
 # Multiply and shift completion save flags in Execute, just like simple ALU
@@ -82,14 +82,14 @@ name: multiply
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r3 = ADD32 $r1, $r2
     $r0 = MUL32 $r1, $r2
     BLTZ %bb.1, implicit $r0
   bb.1:
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     ST32 $r3, $r7, 0
-    RETS implicit $s7
+    RETS implicit $s3
 ...
 # CHECK-LABEL: name: shift
 # CHECK: $r0 = SRLI{{(32)?}} {{.*}}$r1, 3
@@ -99,12 +99,12 @@ name: shift
 tracksRegLiveness: true
 body: |
   bb.0:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     $r3 = ADD32 $r1, $r2
     $r0 = SRLI32 $r1, 3
     BGEZ %bb.1, implicit $r0
   bb.1:
-    liveins: $r3, $s7
+    liveins: $r3, $s3
     ST32 $r3, $r7, 0
-    RETS implicit $s7
+    RETS implicit $s3
 ...

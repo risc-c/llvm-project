@@ -13,9 +13,9 @@ declare i16 @uwtable_callee(i16)
 define i16 @uwtable_hot_cold(i16 %x, i1 %take) nounwind uwtable {
 ; UW-LABEL: uwtable_hot_cold:
 ; UW:       addi r7, -2
-; UW:       mfs r0, s7
+; UW:       mfs r0, s3
 ; UW:       st r0, [r7 + 0]
-; UW-NOT:   ret s7
+; UW-NOT:   ret s3
 ; UW:       beqz
 ; UW:       ld r0, [r7 + 0]
 ; UW:       addi r7, 2

@@ -154,7 +154,7 @@ bool RISCCInstrInfo::isReMaterializableImpl(const MachineInstr &MI) const {
 bool RISCCInstrInfo::isFunctionSafeToOutlineFrom(
     MachineFunction &MF, bool OutlineFromLinkOnceODRs) const {
   const Function &F = MF.getFunction();
-  // Outlined helpers use the existing private S3 link and no frame. IPRA runs
+  // Outlined helpers use the existing private S7 link and no frame. IPRA runs
   // before outlining and would otherwise publish masks missing this clobber.
   return !STI.isNano() && F.hasOptSize() && !F.hasOptNone() &&
          !MF.getTarget().Options.EnableIPRA && !F.hasSection() &&
@@ -188,9 +188,9 @@ outliner::InstrType RISCCInstrInfo::getOutliningTypeImpl(
       MI.getFlag(MachineInstr::FrameDestroy) || MI.getOpcode() == RISCC::LDPC ||
       MI.modifiesRegister(RISCC::R7, &RI))
     return outliner::InstrType::Illegal;
-  // Literal calls use R0 as their target and S3 as the link. Neither may be
+  // Literal calls use R0 as their target and S7 as the link. Neither may be
   // part of the shared sequence; liveness across it is checked separately.
-  for (MCRegister Reg : {RISCC::R0, RISCC::S3})
+  for (MCRegister Reg : {RISCC::R0, RISCC::S7})
     if (MI.readsRegister(Reg, &RI) || MI.modifiesRegister(Reg, &RI))
       return outliner::InstrType::Illegal;
   return outliner::InstrType::Legal;
@@ -201,7 +201,7 @@ RISCCInstrInfo::getOutliningCandidateInfo(
     const MachineModuleInfo &, std::vector<outliner::Candidate> &Candidates,
     unsigned MinRepeats) const {
   llvm::erase_if(Candidates, [&](auto &C) {
-    return C.isAnyUnavailableAcrossOrOutOfSeq({RISCC::R0, RISCC::S3}, RI);
+    return C.isAnyUnavailableAcrossOrOutOfSeq({RISCC::R0, RISCC::S7}, RI);
   });
   if (Candidates.size() < MinRepeats)
     return std::nullopt;
@@ -222,18 +222,18 @@ RISCCInstrInfo::getOutliningCandidateInfo(
 void RISCCInstrInfo::buildOutlinedFrame(
     MachineBasicBlock &MBB, MachineFunction &MF,
     const outliner::OutlinedFunction &) const {
-  MF.getInfo<RISCCMachineFunctionInfo>()->setReturnAddressReg(RISCC::S3);
-  MBB.addLiveIn(RISCC::S3);
-  BuildMI(MBB, MBB.end(), DebugLoc(), get(RISCC::RET)).addReg(RISCC::S3);
+  MF.getInfo<RISCCMachineFunctionInfo>()->setReturnAddressReg(RISCC::S7);
+  MBB.addLiveIn(RISCC::S7);
+  BuildMI(MBB, MBB.end(), DebugLoc(), get(RISCC::RET)).addReg(RISCC::S7);
 }
 
 MachineBasicBlock::iterator RISCCInstrInfo::insertOutlinedCall(
     Module &M, MachineBasicBlock &MBB, MachineBasicBlock::iterator &I,
     MachineFunction &MF, outliner::Candidate &) const {
   const auto &ST = MBB.getParent()->getSubtarget<RISCCSubtarget>();
-  unsigned Opcode = ST.isRC32()        ? RISCC::LINK_S3_CALL32_LITERAL
-                    : ST.hasLongJall() ? RISCC::LINK_S3_CALL16
-                                       : RISCC::LINK_S3_CALL_MIN;
+  unsigned Opcode = ST.isRC32()        ? RISCC::LINK_S7_CALL32_LITERAL
+                    : ST.hasLongJall() ? RISCC::LINK_S7_CALL16
+                                       : RISCC::LINK_S7_CALL_MIN;
   I = MBB.insert(I, BuildMI(MF, DebugLoc(), get(Opcode))
                         .addGlobalAddress(M.getNamedValue(MF.getName())));
   return I;

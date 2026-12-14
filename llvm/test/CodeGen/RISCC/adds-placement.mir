@@ -30,7 +30,7 @@ name: invariant
 tracksRegLiveness: true
 body: |
   bb.0.entry:
-    liveins: $r1, $r2, $s7
+    liveins: $r1, $r2, $s3
     %0:gpr = COPY $r1
     %1:gpr = COPY $r2
     %2:gpr = LDI 0
@@ -43,7 +43,7 @@ body: |
     %14:gpr = LDI 8
     JMP8 %bb.1
   bb.1.loop:
-    liveins: $s7
+    liveins: $s3
     %3:gpr = PHI %2, %bb.0, %7, %bb.1
     %4:gpr = ADD %0, %3
     %5:gpr = ADD %3, %3
@@ -62,6 +62,6 @@ body: |
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.2
   bb.2.exit:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
 ...

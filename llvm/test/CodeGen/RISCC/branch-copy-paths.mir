@@ -81,11 +81,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $r6, $s7
+    liveins: $r2, $r6, $s3
     successors: %bb.1
     JMP8 %bb.1
   bb.1:
-    liveins: $r2, $r6, $s7
+    liveins: $r2, $r6, $s3
     successors: %bb.2, %bb.4
     renamable $r5 = LD renamable $r2, 0 :: (load (s16))
     ST killed renamable $r6, renamable $r2, 0 :: (store (s16))
@@ -93,7 +93,7 @@ body: |
     BEQZ %bb.4, implicit $r0
     JMP8 %bb.2
   bb.2:
-    liveins: $r2, $r5, $s7
+    liveins: $r2, $r5, $s3
     successors: %bb.1, %bb.3
     renamable $r0 = LD renamable $r5, 0 :: (load (s16))
     ST killed renamable $r2, renamable $r5, 0 :: (store (s16))
@@ -102,10 +102,10 @@ body: |
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.3
   bb.3:
-    liveins: $r5, $s7
-    RETS implicit $s7, implicit $r5
+    liveins: $r5, $s3
+    RETS implicit $s3, implicit $r5
   bb.4:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     successors: %bb.3
     renamable $r5 = MOV killed renamable $r2
     JMP8 %bb.3
@@ -116,11 +116,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $r6, $s7
+    liveins: $r2, $r6, $s3
     successors: %bb.1
     JMP8 %bb.1
   bb.1:
-    liveins: $r2, $r6, $s7
+    liveins: $r2, $r6, $s3
     successors: %bb.2, %bb.4
     renamable $r5 = LD renamable $r2, 0 :: (load (s16))
     ST killed renamable $r6, renamable $r2, 0 :: (store (s16))
@@ -128,7 +128,7 @@ body: |
     BEQZ %bb.4, implicit $r0
     JMP8 %bb.2
   bb.2:
-    liveins: $r2, $r5, $s7
+    liveins: $r2, $r5, $s3
     successors: %bb.1, %bb.3
     renamable $r0 = LD renamable $r5, 0 :: (load (s16))
     ST killed renamable $r2, renamable $r5, 0 :: (store (s16))
@@ -137,10 +137,10 @@ body: |
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.3
   bb.3:
-    liveins: $s7
-    RETS implicit $s7
+    liveins: $s3
+    RETS implicit $s3
   bb.4:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     successors: %bb.3
     JMP8 %bb.3
 ...
@@ -150,11 +150,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $r6, $s7
+    liveins: $r2, $r6, $s3
     successors: %bb.1
     JMP8 %bb.1
   bb.1:
-    liveins: $r2, $r6, $s7
+    liveins: $r2, $r6, $s3
     successors: %bb.2, %bb.4
     renamable $r5 = LD renamable $r2, 0 :: (load (s16))
     ST killed renamable $r6, renamable $r2, 0 :: (store (s16))
@@ -164,7 +164,7 @@ body: |
     BEQZ %bb.4, implicit $r0
     JMP8 %bb.2
   bb.2:
-    liveins: $r2, $r5, $s7
+    liveins: $r2, $r5, $s3
     successors: %bb.1, %bb.3
     renamable $r0 = LD renamable $r5, 0 :: (load (s16))
     ST killed renamable $r2, renamable $r5, 0 :: (store (s16))
@@ -173,10 +173,10 @@ body: |
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.3
   bb.3:
-    liveins: $r5, $s7
-    RETS implicit $s7, implicit $r5
+    liveins: $r5, $s3
+    RETS implicit $s3, implicit $r5
   bb.4:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     successors: %bb.3
     renamable $r5 = MOV killed renamable $r2
     JMP8 %bb.3
@@ -187,11 +187,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $r6, $s7
+    liveins: $r2, $r6, $s3
     successors: %bb.1
     JMP8 %bb.1
   bb.1:
-    liveins: $r2, $r6, $s7
+    liveins: $r2, $r6, $s3
     successors: %bb.2, %bb.4
     renamable $r5 = LD renamable $r2, 0 :: (load (s16))
     ST killed renamable $r6, renamable $r2, 0 :: (store (s16))
@@ -199,7 +199,7 @@ body: |
     BEQZ %bb.4, implicit $r0
     JMP8 %bb.2
   bb.2:
-    liveins: $r2, $r5, $r6, $s7
+    liveins: $r2, $r5, $r6, $s3
     successors: %bb.1, %bb.3
     ST renamable $r6, renamable $r2, 2 :: (store (s16))
     renamable $r0 = LD renamable $r5, 0 :: (load (s16))
@@ -209,10 +209,10 @@ body: |
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.3
   bb.3:
-    liveins: $r5, $s7
-    RETS implicit $s7, implicit $r5
+    liveins: $r5, $s3
+    RETS implicit $s3, implicit $r5
   bb.4:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     successors: %bb.3
     renamable $r5 = MOV killed renamable $r2
     JMP8 %bb.3
@@ -223,11 +223,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $r6, $s7
+    liveins: $r2, $r6, $s3
     successors: %bb.1
     JMP8 %bb.1
   bb.1:
-    liveins: $r2, $r6, $s7
+    liveins: $r2, $r6, $s3
     successors: %bb.2, %bb.4
     renamable $r5 = LD renamable $r2, 0 :: (load (s16))
     ST killed renamable $r6, renamable $r2, 0 :: (store (s16))
@@ -235,7 +235,7 @@ body: |
     BEQZ %bb.4, implicit $r0
     JMP8 %bb.2
   bb.2:
-    liveins: $r2, $r5, $s7
+    liveins: $r2, $r5, $s3
     successors: %bb.1, %bb.3
     renamable $r0 = LD $r5, 0 :: (load (s16))
     ST killed renamable $r2, renamable $r5, 0 :: (store (s16))
@@ -244,10 +244,10 @@ body: |
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.3
   bb.3:
-    liveins: $r5, $s7
-    RETS implicit $s7, implicit $r5
+    liveins: $r5, $s3
+    RETS implicit $s3, implicit $r5
   bb.4:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     successors: %bb.3
     renamable $r5 = MOV killed renamable $r2
     JMP8 %bb.3
@@ -258,11 +258,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $r6, $s7
+    liveins: $r2, $r6, $s3
     successors: %bb.1
     JMP8 %bb.1
   bb.1:
-    liveins: $r2, $r6, $s7
+    liveins: $r2, $r6, $s3
     successors: %bb.2, %bb.4
     renamable $r5 = LD renamable $r2, 0 :: (load (s16))
     ST killed renamable $r6, renamable $r2, 0 :: (store (s16))
@@ -270,7 +270,7 @@ body: |
     BEQZ %bb.4, implicit $r0
     JMP8 %bb.2
   bb.2:
-    liveins: $r2, $r5, $s7
+    liveins: $r2, $r5, $s3
     successors: %bb.1, %bb.3
     renamable $r0 = LD renamable $r5, 0 :: (load (s16))
     ST killed renamable $r2, renamable $r5, 0 :: (store (s16))
@@ -279,10 +279,10 @@ body: |
     BNEZ %bb.1, implicit $r0
     JMP8 %bb.3
   bb.3:
-    liveins: $r5, $s7
-    RETS implicit $s7, implicit $r5
+    liveins: $r5, $s3
+    RETS implicit $s3, implicit $r5
   bb.4:
-    liveins: $r2, $s7
+    liveins: $r2, $s3
     successors: %bb.3
     renamable $r5 = MOV killed renamable $r2
     JMP8 %bb.3

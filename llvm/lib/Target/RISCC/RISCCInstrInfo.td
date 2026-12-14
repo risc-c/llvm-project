@@ -544,10 +544,10 @@ def IFLUSH : SYS<0, (outs), (ins), "iflush"> {
 // ABI-bound call/return forms remain compiler pseudos only. Source assembly
 // must spell the link register and transfer instruction explicitly.
 let Predicates = [HasLongJallPred], isCall = 1,
-    Defs = [S7, R0] in
+    Defs = [S3, R0] in
 def CALL16 : Pseudo<(outs), (ins codeaddr:$target)> { let Size = 4; }
 let Predicates = [NoLongJallPred], isCall = 1, isCodeGenOnly = 1,
-    Defs = [S7, R0] in
+    Defs = [S3, R0] in
 def CALL_MIN : Pseudo<(outs), (ins codeaddr:$target)> {
   let Size = 6;
 }
@@ -557,13 +557,13 @@ def CALL_NANO : Pseudo<(outs), (ins codeaddr:$target)> {
   let Size = 6;
 }
 foreach W = [Native16, Native32] in
-let Predicates = W.MainlinePredicates, isCall = 1, Defs = [S7, R0] in
+let Predicates = W.MainlinePredicates, isCall = 1, Defs = [S3, R0] in
 def "CALL"#W.Suffix : Pseudo<(outs), (ins W.RC:$target),
                             [(RISCCcall W.RC:$target)]>, NativeInst<"CALL", W> {
   let Size = 2;
 }
 let Predicates = [IsRC32Pred], isCall = 1,
-    isCodeGenOnly = 1, Defs = [S7, R0] in
+    isCodeGenOnly = 1, Defs = [S3, R0] in
 def CALL32_LITERAL : Pseudo<(outs), (ins cpaddr32:$target)> {
   let Size = 4;
 }
@@ -574,7 +574,7 @@ def CALL_NANO_REG : Pseudo<(outs), (ins GPR:$target),
   let Size = 2;
 }
 
-// Direct-only private functions can use S3 instead of the public S7 ABI link.
+// Direct-only private functions can use S7 instead of the public S3 ABI link.
 // Keep that physical link in the instruction descriptor so ordinary
 // call/return liveness remains exact.
 multiclass PrivateLink<Register link> {
@@ -618,12 +618,12 @@ multiclass PrivateLink<Register link> {
   }
 }
 
-defm LINK_S3 : PrivateLink<S3>;
+defm LINK_S7 : PrivateLink<S7>;
 
 let isCall = 1, isReturn = 1, isTerminator = 1, isBarrier = 1 in {
-let Predicates = [HasLongJallPred], Uses = [S7] in
+let Predicates = [HasLongJallPred], Uses = [S3] in
 def TAIL16 : Pseudo<(outs), (ins codeaddr:$target)> { let Size = 4; }
-let Predicates = [NoLongJallPred], Uses = [S7], isCodeGenOnly = 1 in
+let Predicates = [NoLongJallPred], Uses = [S3], isCodeGenOnly = 1 in
 def TAIL_MIN : Pseudo<(outs), (ins codeaddr:$target)> {
   let Size = 6;
 }
@@ -632,13 +632,13 @@ def TAIL_NANO : Pseudo<(outs), (ins codeaddr:$target)> {
   let Size = 6;
 }
 foreach W = [Native16, Native32] in
-let Predicates = W.MainlinePredicates, Uses = [S7] in
+let Predicates = W.MainlinePredicates, Uses = [S3] in
 def "TAIL"#!if(W.Is32, "32", "_REG")
     : Pseudo<(outs), (ins W.RC:$target), [(RISCCTail W.RC:$target)]>,
       NativeInst<"TAIL_REG", W> {
   let Size = 2;
 }
-let Predicates = [IsRC32Pred], Uses = [S7], Defs = [R0, S0],
+let Predicates = [IsRC32Pred], Uses = [S3], Defs = [R0, S0],
     isCodeGenOnly = 1 in
 def TAIL32_LITERAL : Pseudo<(outs), (ins cpaddr32:$target)> {
   // LDPC followed by JALR. The referenced word lives in a normal RC32
@@ -654,7 +654,7 @@ let Predicates = [HasLongJallPred], isBranch = 1, isTerminator = 1,
     isBarrier = 1 in
 def JMP16 : MCPseudo<(outs), (ins codeaddr:$target), "jmpl\t$target", 4>;
 let Predicates = [NoNanoPred], isReturn = 1, isTerminator = 1,
-    isBarrier = 1, Uses = [S7] in
+    isBarrier = 1, Uses = [S3] in
 def RETS : Pseudo<(outs), (ins), [(RISCCret)]> {
   let Size = 2;
 }
@@ -779,9 +779,9 @@ def : Pat<(RISCCTail (i16 tglobaladdr:$target)),
 def : Pat<(RISCCTail (i16 texternalsym:$target)),
           (TAIL16 texternalsym:$target)>;
 def : Pat<(RISCCcallPrivate (i16 tglobaladdr:$target)),
-          (LINK_S3_CALL16 tglobaladdr:$target)>;
+          (LINK_S7_CALL16 tglobaladdr:$target)>;
 def : Pat<(RISCCTailPrivate (i16 tglobaladdr:$target)),
-          (LINK_S3_TAIL16 tglobaladdr:$target)>;
+          (LINK_S7_TAIL16 tglobaladdr:$target)>;
 }
 let Predicates = [NoLongJallPred] in {
 def : Pat<(RISCCcall (i16 tglobaladdr:$target)),
@@ -793,9 +793,9 @@ def : Pat<(RISCCTail (i16 tglobaladdr:$target)),
 def : Pat<(RISCCTail (i16 texternalsym:$target)),
           (TAIL_MIN texternalsym:$target)>;
 def : Pat<(RISCCcallPrivate (i16 tglobaladdr:$target)),
-          (LINK_S3_CALL_MIN tglobaladdr:$target)>;
+          (LINK_S7_CALL_MIN tglobaladdr:$target)>;
 def : Pat<(RISCCTailPrivate (i16 tglobaladdr:$target)),
-          (LINK_S3_TAIL_MIN tglobaladdr:$target)>;
+          (LINK_S7_TAIL_MIN tglobaladdr:$target)>;
 }
 let Predicates = [IsNanoPred] in {
 def : Pat<(RISCCcall (i16 tglobaladdr:$target)),
@@ -807,7 +807,7 @@ def : Pat<(RISCCTail (i16 tglobaladdr:$target)),
 def : Pat<(RISCCTail (i16 texternalsym:$target)),
           (TAIL_NANO texternalsym:$target)>;
 }
-def : Pat<(RISCCretPrivate), (LINK_S3_RET)>;
+def : Pat<(RISCCretPrivate), (LINK_S7_RET)>;
 
 // Keep direct targets visible to register-usage analysis until pool placement.
 let Predicates = [IsRC32Pred] in {
@@ -820,7 +820,7 @@ def : Pat<(RISCCTail (i32 tglobaladdr:$target)),
 def : Pat<(RISCCTail (i32 texternalsym:$target)),
           (TAIL32_LITERAL texternalsym:$target)>;
 def : Pat<(RISCCcallPrivate (i32 tglobaladdr:$target)),
-          (LINK_S3_CALL32_LITERAL tglobaladdr:$target)>;
+          (LINK_S7_CALL32_LITERAL tglobaladdr:$target)>;
 def : Pat<(RISCCTailPrivate (i32 tglobaladdr:$target)),
-          (LINK_S3_TAIL32_LITERAL tglobaladdr:$target)>;
+          (LINK_S7_TAIL32_LITERAL tglobaladdr:$target)>;
 }

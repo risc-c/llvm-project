@@ -2195,10 +2195,10 @@ static bool foldReturnTransfers(MachineFunction &MF) {
     default:
       continue;
     case RISCC::RETS:
-      Link = RISCC::S7;
-      break;
-    case RISCC::LINK_S3_RET:
       Link = RISCC::S3;
+      break;
+    case RISCC::LINK_S7_RET:
+      Link = RISCC::S7;
       break;
     case RISCC::RET:
       Link = Ret->getOperand(0).getReg();

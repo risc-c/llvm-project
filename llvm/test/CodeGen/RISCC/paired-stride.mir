@@ -34,11 +34,11 @@ tracksRegLiveness: true
 noVRegs: true
 body: |
   bb.0:
-    liveins: $r2, $r3, $r6, $s7
+    liveins: $r2, $r3, $r6, $s3
     successors: %bb.1
     $r0 = LDI 48
   bb.1:
-    liveins: $r0, $r2, $r3, $r6, $s7
+    liveins: $r0, $r2, $r3, $r6, $s3
     successors: %bb.1(0x70000000), %bb.2(0x10000000)
     $r4 = LD $r3, 8 :: (load (s16))
     $r5 = LD $r2, 0 :: (load (s16))
@@ -49,6 +49,6 @@ body: |
     $r3 = ADDI $r3, 4
     BNEZ %bb.1, implicit $r0
   bb.2:
-    liveins: $r6, $s7
-    RETS implicit $s7, implicit $r6
+    liveins: $r6, $s3
+    RETS implicit $s3, implicit $r6
 ...

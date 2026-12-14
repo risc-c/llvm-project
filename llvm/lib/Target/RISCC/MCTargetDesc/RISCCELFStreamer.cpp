@@ -85,7 +85,9 @@ public:
     unsigned Config = STI.hasFeature(RISCC::FeatureRC32)
                           ? static_cast<unsigned>(ELF::EF_RISCC_RC32)
                           : 0u;
-    ES.getWriter().setELFHeaderEFlags(ELF::EF_RISCC_ABI_V0 | Profile | Config);
+    unsigned ABI = Profile == ELF::EF_RISCC_PROFILE_NANO ? ELF::EF_RISCC_ABI_V0
+                                                       : ELF::EF_RISCC_ABI_V1;
+    ES.getWriter().setELFHeaderEFlags(ABI | Profile | Config);
   }
 };
 } // namespace
