@@ -472,6 +472,36 @@ bool llvm::placeRISCCAddsOperands(MachineFunction &MF) {
         std::min(AddsWeight, SaturatingMultiply(PressureWeight, uint64_t(2)));
     return Benefit > Cost ? Benefit - Cost : 0;
   };
+  // A rematerializable literal is excluded from pressure outside its use
+  // blocks. If a loop fills the GPR file elsewhere, keeping it across the
+  // backedge would require a spill. Price one reload per iteration, not one
+  // per addition. Leave crowded use blocks to the normal spill allocator.
+  auto LiteralSavings = [&](const Candidate &C) -> uint64_t {
+    if (C.Def->getOpcode() != RISCC::LDPC || !C.Def->getOperand(1).isCPI())
+      return 0;
+    auto *Loop = MLI.getLoopFor(C.Uses.front()->getParent());
+    if (!Loop || Loop->contains(C.Def->getParent()))
+      return 0;
+    uint64_t Loads = 0;
+    for (MachineInstr *Use : C.Uses) {
+      if (MLI.getLoopFor(Use->getParent()) != Loop || !IsAddUse(*Use, C.Reg))
+        return 0;
+      Loads = std::max(Loads, Frequency(*Use));
+    }
+    bool NeedsReload = false;
+    for (unsigned P : C.Range.set_bits()) {
+      MachineBasicBlock *BB = Liveness.Instructions[P / 2]->getParent();
+      if (!Loop->contains(BB))
+        continue;
+      if (Liveness.isActive(C.Reg, *BB)) {
+        if (Liveness.Pressure[P] > Capacity)
+          return 0;
+      } else if (Liveness.Pressure[P] >= Capacity)
+        NeedsReload = true;
+    }
+    uint64_t Setup = SaturatingMultiply(Frequency(*C.Def), uint64_t(2));
+    return NeedsReload && Loads > Setup ? Loads - Setup : 0;
+  };
   SmallVector<Candidate, 16> Candidates;
   for (unsigned V = 0, E = MRI.getNumVirtRegs(); V != E; ++V) {
     Register Reg = Register::index2VirtReg(V);
@@ -507,7 +537,7 @@ bool llvm::placeRISCCAddsOperands(MachineFunction &MF) {
     });
     C.Range = Liveness.range(*Def, C.Uses);
     C.Score = Score(C);
-    if (C.Score)
+    if (C.Score || LiteralSavings(C))
       Candidates.push_back(std::move(C));
   }
   llvm::stable_sort(Candidates, [](const Candidate &A, const Candidate &B) {
@@ -515,25 +545,34 @@ bool llvm::placeRISCCAddsOperands(MachineFunction &MF) {
   });
   bool Changed = false;
   for (Candidate &C : Candidates) {
-    if (!Score(C))
+    uint64_t Benefit = Score(C);
+    uint64_t Savings = LiteralSavings(C);
+    if (!Benefit && !Savings)
       continue;
     unsigned Choice = Occupied.size();
-    // The spill allocator separately accounts for saving and restoring S5/S6.
+    // Prefer a caller-saved register, then an already saved register. Only
+    // loop reloads can justify a new MFS/ST at entry and LD/MTS at exit.
+    uint64_t SaveCost =
+        SaturatingMultiply(MBFI.getEntryFreq().getFrequency(), uint64_t(4));
     for (unsigned I = 0; I != Occupied.size(); ++I) {
       MCRegister Reg = RISCCSRegLiveness::Registers[I];
-      if (Reg == RISCC::S5 || Reg == RISCC::S6)
+      if (C.Range.anyCommon(Occupied[I]))
         continue;
-      if (!C.Range.anyCommon(Occupied[I])) {
+      if (Reg != RISCC::S5 && Reg != RISCC::S6) {
         Choice = I;
         break;
       }
+      if (Savings && MRI.isPhysRegModified(Reg, /*SkipRegMaskTest=*/true))
+        Choice = I;
+      else if (Choice == Occupied.size() && Savings > SaveCost)
+        Choice = I;
     }
     if (Choice == Occupied.size())
       continue;
     MCRegister SReg = RISCCSRegLiveness::Registers[Choice];
     LLVM_DEBUG(dbgs() << "ADDS placement in " << MF.getName() << ": score "
-                      << Score(C) << ", S register " << TRI.getName(SReg)
-                      << ", definition: " << *C.Def);
+                      << (Benefit ? Benefit : Savings) << ", S register "
+                      << TRI.getName(SReg) << ", definition: " << *C.Def);
     Occupied[Choice] |= C.Range;
     BitVector Freed = FreedRange(C);
     BuildMI(*C.Def->getParent(), std::next(C.Def->getIterator()),

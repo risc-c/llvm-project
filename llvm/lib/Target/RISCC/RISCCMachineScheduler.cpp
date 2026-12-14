@@ -64,6 +64,12 @@ static MachineBasicBlock *findClosedJoin(
     }
   }
 
+  auto OutsideEntry = [](const MachineBasicBlock *MBB) {
+    return MBB->isEntryBlock() || MBB->hasAddressTaken() || MBB->isEHPad() ||
+           MBB->isInlineAsmBrIndirectTarget();
+  };
+  if (OutsideEntry(Join) || llvm::any_of(Arms, OutsideEntry))
+    return nullptr;
   return Join;
 }
 
@@ -457,6 +463,52 @@ static void fillLoadGaps(MachineBasicBlock &BB, BatchAAResults *AA) {
     auto Use = std::next(First);
     // Limit live-range extension and the number of alias queries.
     constexpr unsigned LookAhead = 6;
+    auto FindScratch = [&](MachineBasicBlock::iterator Last) -> Register {
+      for (MCPhysReg R : *STI.getGPRClass())
+        if (R != D && R != RISCC::R7 && Live.available(MF.getRegInfo(), R) &&
+            (MF.getFrameInfo().isCalleeSavedInfoValid() ||
+             !TRI.isCalleeSavedPhysReg(R, MF)) &&
+            std::none_of(First, std::next(Last), [&](const MachineInstr &I) {
+              return I.readsRegister(R, &TRI) || I.modifiesRegister(R, &TRI);
+            }))
+          return R;
+      return Register();
+    };
+    // Sink a register-cache write into the next gap. Unlike pulling up
+    // another load, this preserves memory order even for aliasing loads.
+    if (Use->getOpcode() == RISCC::MTS && Plain(*Use)) {
+      Register S = Use->getOperand(0).getReg();
+      if (S == RISCC::S0 || S == RISCC::S1 || S == RISCC::S7)
+        continue;
+      bool Overwritten = false;
+      unsigned Distance = 0;
+      for (auto I = std::next(Use);
+           I != BB.end() && Distance++ < LookAhead && Plain(*I); ++I) {
+        if (I->readsRegister(S, &TRI) || I->modifiesRegister(S, &TRI) ||
+            (!Overwritten && I->readsRegister(D, &TRI)))
+          break;
+        Overwritten |= I->modifiesRegister(D, &TRI);
+        if (!Gap(I))
+          continue;
+        if (Overwritten) {
+          auto &Def = First->getOperand(0);
+          if (!Def.isRenamable() || Def.isTied())
+            break;
+          Register Tmp = FindScratch(I);
+          if (!Tmp)
+            break;
+          // MTS is a target-generated transfer with an unrestricted GPR
+          // input. Leave any address use of D in the load untouched.
+          Def.setReg(Tmp);
+          Use->getOperand(1).setReg(Tmp);
+        }
+        BB.splice(std::next(I), &BB, Use);
+        Changed = true;
+        break;
+      }
+      if (std::next(First) != Use)
+        continue;
+    }
     unsigned Distance = 0;
     for (auto C = Use; C != BB.end() && Distance++ < LookAhead && Plain(*C);
          ++C) {
@@ -501,17 +553,7 @@ static void fillLoadGaps(MachineBasicBlock &BB, BatchAAResults *AA) {
           continue;
       }
       if (Rename) {
-        Register Tmp;
-        for (MCPhysReg R : *STI.getGPRClass())
-          if (R != D && R != RISCC::R7 && Live.available(MF.getRegInfo(), R) &&
-              (MF.getFrameInfo().isCalleeSavedInfoValid() ||
-               !TRI.isCalleeSavedPhysReg(R, MF)) &&
-              std::none_of(First, std::next(C), [&](const MachineInstr &I) {
-                return I.readsRegister(R, &TRI) || I.modifiesRegister(R, &TRI);
-              })) {
-            Tmp = R;
-            break;
-          }
+        Register Tmp = FindScratch(C);
         if (!Tmp)
           continue;
         for (auto I = First; I != C; ++I)
@@ -531,6 +573,88 @@ static void fillLoadGaps(MachineBasicBlock &BB, BatchAAResults *AA) {
   });
   if (Changed)
     recomputeLivenessFlags(BB);
+}
+
+static bool diamondBarrier(const MachineInstr &MI) {
+  return MI.isBundled() || MI.isCall() || MI.isInlineAsm() ||
+         MI.isIndirectBranch() || (MI.isTerminator() && !MI.isBranch()) ||
+         MI.isMetaInstruction() || MI.isDebugInstr() ||
+         MI.hasUnmodeledSideEffects() || MI.getPreInstrSymbol() ||
+         MI.getPostInstrSymbol() || MI.getFlag(MachineInstr::FrameSetup) ||
+         MI.getFlag(MachineInstr::FrameDestroy) ||
+         llvm::any_of(MI.operands(),
+                      [](const MachineOperand &MO) { return MO.isRegMask(); });
+}
+
+// Both paths execute the same literal load. Use the branch itself to
+// separate it from its consumer, before constant islands are placed.
+static void hoistJoinLiteral(MachineBasicBlock &BB) {
+  auto &MF = *BB.getParent();
+  const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  if (!STI.isRC32() || BB.succ_size() != 2)
+    return;
+  auto Branch = BB.getFirstTerminator();
+  if (Branch == BB.end() || !Branch->isConditionalBranch())
+    return;
+  SmallVector<MachineBasicBlock *, 6> Arms;
+  auto *Join = findClosedJoin(BB, Arms);
+  if (!Join || Join->empty())
+    return;
+  auto Load = Join->begin();
+  if (Load->getOpcode() != RISCC::LDPC || !Load->getOperand(1).isCPI() ||
+      Load->getNumOperands() != 2 || !Load->hasOneMemOperand() ||
+      Load->hasOrderedMemoryRef() || diamondBarrier(*Load) ||
+      Load->peekDebugInstrNum())
+    return;
+  const auto *Mem = *Load->memoperands_begin();
+  if (Mem->isAtomic() || !Mem->getPseudoValue() ||
+      !Mem->getPseudoValue()->isConstantPool())
+    return;
+  const auto &TRI = *STI.getRegisterInfo();
+  Register D = Load->getOperand(0).getReg();
+  auto Use = std::next(Load);
+  if (Use == Join->end() || diamondBarrier(*Use) || Use->isPseudo() ||
+      !Use->readsRegister(D, &TRI) || D == RISCC::R7)
+    return;
+  // Keep the memory access order unchanged. In particular, an arm load
+  // can itself feed the consumer and lose its separating instruction.
+  auto Available = [&](Register R) {
+    auto CanCross = [&](const MachineInstr &MI) {
+      return !diamondBarrier(MI) && !MI.readsRegister(R, &TRI) &&
+             !MI.modifiesRegister(R, &TRI) && !MI.mayLoadOrStore();
+    };
+    return std::all_of(Branch, BB.end(), CanCross) &&
+           llvm::all_of(
+               Arms, [&](auto *Arm) { return llvm::all_of(*Arm, CanCross); });
+  };
+  if (!Available(D)) {
+    // Reuse the consumer's output only when it has no incoming value and
+    // the original literal has no more users, including on successor edges.
+    if (!Load->getOperand(0).isRenamable() || Use->getNumExplicitDefs() != 1 ||
+        Use->getNumImplicitOperands() || Use->peekDebugInstrNum())
+      return;
+    Register R = Use->getOperand(0).getReg();
+    if (!STI.getGPRClass()->contains(R) || R == RISCC::R7 ||
+        Use->readsRegister(R, &TRI) || !Available(R))
+      return;
+    for (const auto &MO : Use->operands())
+      if (MO.isReg() &&
+          (MO.isTied() || MO.isUndef() || MO.getSubReg() ||
+           MO.isEarlyClobber() || (MO.getReg() == D && !MO.isRenamable())))
+        return;
+    LivePhysRegs Live(TRI);
+    Live.addLiveOuts(*Join);
+    for (auto I = Join->end(); I != std::next(Use);)
+      Live.stepBackward(*--I);
+    if (Live.contains(D))
+      return;
+    Load->getOperand(0).setReg(R);
+    for (auto &MO : Use->uses())
+      if (MO.isReg() && MO.getReg() == D)
+        MO.setReg(R);
+  }
+  BB.splice(Branch, Join, Load);
+  refreshDiamond(BB, *Join, Arms);
 }
 
 // In a closed diamond, (A + B) + C at the join can become A + (B + C)
@@ -564,24 +688,9 @@ static void reassociateAcrossBranch(MachineBasicBlock &BB) {
   Register Loaded = std::prev(Gap)->getOperand(0).getReg();
   SmallVector<MachineBasicBlock *, 6> Arms;
   auto *Join = findClosedJoin(BB, Arms);
-  auto OutsideEntry = [](const MachineBasicBlock *MBB) {
-    return MBB->isEntryBlock() || MBB->hasAddressTaken() || MBB->isEHPad() ||
-           MBB->isInlineAsmBrIndirectTarget();
-  };
-  if (!Join || OutsideEntry(Join) || llvm::any_of(Arms, OutsideEntry))
+  if (!Join)
     return;
 
-  auto Barrier = [](const MachineInstr &MI) {
-    return MI.isBundled() || MI.isCall() || MI.isInlineAsm() ||
-           MI.isIndirectBranch() || (MI.isTerminator() && !MI.isBranch()) ||
-           MI.isMetaInstruction() || MI.isDebugInstr() ||
-           MI.hasUnmodeledSideEffects() || MI.getPreInstrSymbol() ||
-           MI.getPostInstrSymbol() || MI.getFlag(MachineInstr::FrameSetup) ||
-           MI.getFlag(MachineInstr::FrameDestroy) ||
-           llvm::any_of(MI.operands(), [](const MachineOperand &MO) {
-             return MO.isRegMask();
-           });
-  };
   unsigned Add = STI.getInstrInfo()->getNativeOpcode(RISCC::ADD);
   auto PlainAdd = [&](const MachineInstr &MI) {
     return MI.getOpcode() == Add && MI.getNumOperands() == 3 &&
@@ -598,7 +707,7 @@ static void reassociateAcrossBranch(MachineBasicBlock &BB) {
   // from the live-outs rather than trusting optional post-RA kill flags.
   auto End = Join->begin();
   for (unsigned N = 0; N != 8 && End != Join->end(); ++N, ++End)
-    if (End->isTerminator() || Barrier(*End))
+    if (End->isTerminator() || diamondBarrier(*End))
       break;
   if (End == Join->begin())
     return;
@@ -644,7 +753,7 @@ static void reassociateAcrossBranch(MachineBasicBlock &BB) {
                TRI.isCalleeSavedPhysReg(Sum, MF)))
             continue;
           auto CanCross = [&](const MachineInstr &MI) {
-            return !Barrier(MI) && !MI.modifiesRegister(B, &TRI) &&
+            return !diamondBarrier(MI) && !MI.modifiesRegister(B, &TRI) &&
                    !MI.modifiesRegister(C, &TRI) && !MI.readsRegister(Sum, &TRI);
           };
           if (!std::all_of(Gap, BB.end(), CanCross) ||
@@ -733,8 +842,10 @@ public:
     // Both arms and the join must have their final physical register names.
     if (MF.getFunction().hasOptSize() || !MF.getRegInfo().tracksLiveness())
       return;
-    for (auto &MBB : MF)
+    for (auto &MBB : MF) {
       reassociateAcrossBranch(MBB);
+      hoistJoinLiteral(MBB);
+    }
   }
 };
 } // namespace

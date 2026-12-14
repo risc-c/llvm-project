@@ -1,0 +1,146 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=postmisched -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed 's/(load (s32)/(volatile load (s32)/' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/renamable \$r0 = LDPC/$r0 = LDPC/' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s --check-prefix=FIXED
+# RUN: sed 's/ADD32 renamable $r5, killed renamable $r0/ADD32 renamable $r5, renamable $r0/; s/implicit $r1, implicit $r2/implicit $r1, implicit $r2, implicit $r0/' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s --check-prefix=LIVE
+# RUN: sed 's/) {/) optsize {/' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+
+--- |
+  define void @result_reg() { ret void }
+  define void @original_reg() { ret void }
+  define void @arm_reads_result() { ret void }
+  define void @arm_load() { ret void }
+...
+
+# R0 holds the branch condition. Carry the literal in the consumer's result
+# register instead, including through the fallthrough arm.
+# CHECK-LABEL: name: result_reg
+# CHECK:      $r0 = SLT32
+# CHECK-NEXT: $r2 = LDPC %const.0 :: (load (s32) from constant-pool)
+# CHECK-NEXT: BEQZ %bb.2, implicit {{.*}}$r0
+# CHECK-NOT:  LDPC
+# CHECK:      bb.2:
+# CHECK-NOT:  LDPC
+# CHECK:      $r2 = ADD32 {{.*}}$r5, {{.*}}$r2
+# KEEP-LABEL: name: result_reg
+# KEEP:       bb.2:
+# KEEP:       $r0 = LDPC %const.0
+# FIXED-LABEL: name: result_reg
+# FIXED:       bb.2:
+# FIXED:       $r0 = LDPC %const.0
+# LIVE-LABEL:  name: result_reg
+# LIVE:        bb.2:
+# LIVE:        $r0 = LDPC %const.0
+# LIVE-NEXT:   $r2 = ADD32 {{.*}}$r5, {{.*}}$r0
+---
+name: result_reg
+tracksRegLiveness: true
+noVRegs: true
+constants:
+  - { id: 0, value: 'i32 1234567', alignment: 4 }
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $r1, $r4, $r5, $s7
+    $r0 = SLT32 renamable $r4, renamable $r1
+    BEQZ %bb.2, implicit killed $r0
+  bb.1:
+    liveins: $r4, $r5, $s7
+    renamable $r1 = MOV32 killed renamable $r4
+  bb.2:
+    liveins: $r1, $r5, $s7
+    renamable $r0 = LDPC %const.0 :: (load (s32) from constant-pool)
+    renamable $r2 = ADD32 renamable $r5, killed renamable $r0
+    RETS implicit $s7, implicit $r1, implicit $r2
+...
+
+# The result is also an input. Keep the original literal register and
+# preserve operand order for a noncommutative consumer.
+# CHECK-LABEL: name: original_reg
+# CHECK:      CMPI32
+# CHECK-NEXT: $r3 = LDPC %const.0
+# CHECK-NEXT: BNEZ %bb.2
+# CHECK-NOT:  LDPC
+# CHECK:      $r1 = SUB32 {{.*}}$r3, {{.*}}$r1
+# KEEP-LABEL: name: original_reg
+# KEEP:       bb.2:
+# KEEP:       $r3 = LDPC %const.0
+---
+name: original_reg
+tracksRegLiveness: true
+noVRegs: true
+constants:
+  - { id: 0, value: 'i32 7654321', alignment: 4 }
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $r1, $r2, $s7
+    CMPI32 $r2, 9, implicit-def $r0
+    BNEZ %bb.2, implicit killed $r0
+  bb.1:
+    liveins: $r2, $s7
+    renamable $r1 = MOV32 killed renamable $r2
+  bb.2:
+    liveins: $r1, $s7
+    renamable $r3 = LDPC %const.0 :: (load (s32) from constant-pool)
+    renamable $r1 = SUB32 killed renamable $r3, killed renamable $r1
+    RETS implicit $s7, implicit $r1
+...
+
+# The fallthrough arm needs the old result register. Neither it nor R0
+# can carry the literal across the branch.
+# CHECK-LABEL: name: arm_reads_result
+# CHECK:      BNEZ %bb.2
+# CHECK:      bb.2:
+# CHECK:      $r0 = LDPC %const.0
+# CHECK-NEXT: $r2 = XOR32 {{.*}}$r1, {{.*}}$r0
+---
+name: arm_reads_result
+tracksRegLiveness: true
+noVRegs: true
+constants:
+  - { id: 0, value: 'i32 1234567', alignment: 4 }
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $r1, $r2, $s7
+    CMPI32 $r1, 7, implicit-def $r0
+    BNEZ %bb.2, implicit killed $r0
+  bb.1:
+    liveins: $r2, $s7
+    renamable $r1 = MOV32 killed renamable $r2
+  bb.2:
+    liveins: $r1, $s7
+    renamable $r0 = LDPC %const.0 :: (load (s32) from constant-pool)
+    renamable $r2 = XOR32 killed renamable $r1, killed renamable $r0
+    RETS implicit $s7, implicit $r2
+...
+
+# Moving the literal would expose the dependency on the other input.
+# CHECK-LABEL: name: arm_load
+# CHECK:       BEQZ %bb.2
+# CHECK:       $r1 = LD32
+# CHECK:       bb.2:
+# CHECK:       $r3 = LDPC %const.0
+# CHECK-NEXT:  $r2 = XOR32
+---
+name: arm_load
+tracksRegLiveness: true
+noVRegs: true
+constants:
+  - { id: 0, value: 'i32 1234567', alignment: 4 }
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $r1, $r4, $s7
+    CMPI32 $r1, 7, implicit-def $r0
+    BEQZ %bb.2, implicit killed $r0
+  bb.1:
+    liveins: $r4, $s7
+    renamable $r1 = LD32 killed renamable $r4, 0 :: (load (s32))
+  bb.2:
+    liveins: $r1, $s7
+    renamable $r3 = LDPC %const.0 :: (load (s32) from constant-pool)
+    renamable $r2 = XOR32 killed renamable $r1, killed renamable $r3
+    RETS implicit $s7, implicit $r2
+...
