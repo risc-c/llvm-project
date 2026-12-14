@@ -1,0 +1,73 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed -E 's/\b(MOV|LDI)\b/\132/g' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s
+# RUN: llc -enable-new-pm -mtriple=riscc -mcpu=full -start-before=riscc-return-optimize -stop-after=riscc-return-optimize -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed 's/MOV $r4/MOV $r3/' %s | llc -x mir -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=UNKNOWN
+
+# The first test uses a copy of a negative constant, the second tests
+# a different register. The other predecessor still needs both outcomes.
+# CHECK: bb.1:
+# CHECK-NEXT: successors: %bb.4(0x80000000)
+# CHECK-NOT: $r0 = MOV
+# CHECK: JMP8 %bb.4
+# CHECK: bb.3:
+# CHECK: BNEZ %bb.5
+# UNKNOWN: bb.1:
+# UNKNOWN-NEXT: successors: %bb.3(0x80000000)
+---
+name: two_tests
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r0, $r3, $r4, $s7
+    BEQZ %bb.2, implicit $r0
+  bb.1:
+    liveins: $r3, $s7
+    $r5 = LDI -7
+    $r4 = LDI 0
+    $r0 = MOV $r5
+    BGEZ %bb.2, implicit $r0
+    JMP8 %bb.3
+  bb.2:
+    liveins: $r3, $r4, $s7
+    JMP8 %bb.3
+  bb.3:
+    liveins: $r3, $r4, $s7
+    $r0 = MOV $r4
+    BNEZ %bb.5, implicit $r0
+  bb.4:
+    liveins: $s7
+    RETS implicit $s7
+  bb.5:
+    liveins: $s7
+    RETS implicit $s7
+...
+
+# A surviving use of the condition prevents deleting its definition.
+# CHECK-LABEL: name: live_condition
+# CHECK: bb.1:
+# CHECK-NEXT: successors: %bb.3(0x80000000)
+# CHECK: $r0 = LDI{{(32)?}} 6
+# CHECK-NOT: BEQZ
+# CHECK: JMP8 %bb.3
+---
+name: live_condition
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    liveins: $r0, $s7
+    BNEZ %bb.2, implicit $r0
+  bb.1:
+    liveins: $s7
+    $r0 = LDI 6
+    BEQZ %bb.2, implicit $r0
+    JMP8 %bb.3
+  bb.2:
+    liveins: $s7
+    RETS implicit $s7
+  bb.3:
+    liveins: $r0, $s7
+    RETS implicit $s7, implicit $r0
+...

@@ -1,0 +1,71 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-machine-optimize -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed -E 's/\b(MUL|ANDI|SRLI|SRAI)\b/\132/g;s/gpr/gpr32/g;s/RC16/RC32/g' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize -verify-machineinstrs -o - | FileCheck %s
+
+# The high nibble of an 8-by-4-bit unsigned product fits in four bits.
+# CHECK-LABEL: name: high_product
+# CHECK: MUL
+# CHECK: SRLI
+# CHECK-NOT: ANDI
+# CHECK: RETS
+---
+name: high_product
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $s7
+    %0:gpr = COPY $r1
+    %1:gpr = COPY $r2
+    %2:gpr = ANDI %0, 255
+    %3:gpr = ANDI %1, 15
+    %4:gpr = MUL %2, %3
+    %5:gpr = SRLI %4, 8
+    %6:gpr = ANDI %5, 15
+    $r1 = COPY %6
+    RETS implicit $s7, implicit $r1
+...
+# A signed byte product fits after shifting by eight, but not seven:
+# (-128 * -128) >> 7 is +128, which SEXT8 must change to -128.
+# CHECK-LABEL: name: signed_product
+# CHECK: %4:{{gpr(32)?}} = MUL{{(32)?}} %2, %3
+# CHECK: %5:{{gpr(32)?}} = SRAI{{(32)?}} %4, 8
+# CHECK-NEXT: %6:{{gpr(32)?}} = COPY %5
+# CHECK: %7:{{gpr(32)?}} = SRAI{{(32)?}} %4, 7
+# CHECK-NEXT: %8:{{gpr(32)?}} = SEXT8_RC{{16|32}} %7
+---
+name: signed_product
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $s7
+    %0:gpr = COPY $r1
+    %1:gpr = COPY $r2
+    %2:gpr = SEXT8_RC16 %0
+    %3:gpr = SEXT8_RC16 %1
+    %4:gpr = MUL %2, %3
+    %5:gpr = SRAI %4, 8
+    %6:gpr = SEXT8_RC16 %5
+    %7:gpr = SRAI %4, 7
+    %8:gpr = SEXT8_RC16 %7
+    $r1 = COPY %6
+    $r2 = COPY %8
+    RETS implicit $s7, implicit $r1, implicit $r2
+...
+# CHECK-LABEL: name: product_carry
+# CHECK: MUL
+# CHECK: ANDI{{(32)?}} %4, 127
+---
+name: product_carry
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $r2, $s7
+    %0:gpr = COPY $r1
+    %1:gpr = COPY $r2
+    %2:gpr = ANDI %0, 15
+    %3:gpr = ANDI %1, 15
+    %4:gpr = MUL %2, %3
+    %5:gpr = ANDI %4, 127
+    $r1 = COPY %5
+    RETS implicit $s7, implicit $r1
+...

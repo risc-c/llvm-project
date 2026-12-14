@@ -119,8 +119,8 @@ static bool widenNarrowRangeChecks(Function &F) {
   return Changed;
 }
 
-// For a control-only wide or masked IV, count down the exact number of
-// trips in one register instead of legalizing the comparison on every trip.
+// Simplify control-only IVs: rebase native range tests or count down the
+// exact number of trips instead of legalizing a wide or masked comparison.
 static bool simplifyLoopCounter(Loop &L, IntegerType *NativeTy) {
   BasicBlock *Latch = L.getLoopLatch();
   if (!Latch)
@@ -143,7 +143,10 @@ static bool simplifyLoopCounter(Loop &L, IntegerType *NativeTy) {
   Value *Test = Cmp->getOperand(0);
   BinaryOperator *Masked = nullptr;
   ConstantInt *Mask = nullptr;
-  if (Bound->getType() == NativeTy) {
+  bool NativeRange = Bound->getType() == NativeTy &&
+                     Pred == ICmpInst::ICMP_ULT &&
+                     !Cmp->getFunction()->hasOptSize();
+  if (Bound->getType() == NativeTy && !NativeRange) {
     Masked = dyn_cast<BinaryOperator>(Test);
     if (Pred != ICmpInst::ICMP_NE || !Masked || !Masked->hasOneUse() ||
         Masked->getOpcode() != Instruction::And || !L.getLoopPreheader() ||
@@ -171,8 +174,27 @@ static bool simplifyLoopCounter(Loop &L, IntegerType *NativeTy) {
   auto *Inc = dyn_cast<BinaryOperator>(Phi->getIncomingValue(Back));
   if (!Inc || Inc->getOpcode() != Instruction::Add ||
       Inc->getOperand(0) != Phi || !isa<ConstantInt>(Inc->getOperand(1)) ||
-      !cast<ConstantInt>(Inc->getOperand(1))->isOne() ||
       !Inc->hasNUses(TestCurrent ? 1 : 2) || (!TestCurrent && Test != Inc))
+    return false;
+
+  auto *Step = cast<ConstantInt>(Inc->getOperand(1));
+  if (NativeRange) {
+    // LSR may bias a zero-based induction by -Step to test the update.
+    // Test the current value instead, avoiding a negative initializer. An
+    // exact hit lets a compact CMPI replace the unsigned bound test.
+    auto *Init = dyn_cast<ConstantInt>(Initial);
+    if (!Init || TestCurrent || !Step->getValue().isStrictlyPositive() ||
+        Init->getValue() != -Step->getValue() || !Bound->getValue().isIntN(7) ||
+        !Bound->getValue().urem(Step->getValue()).isZero())
+      return false;
+    Phi->setIncomingValue(1 - Back, ConstantInt::get(NativeTy, 0));
+    Inc->dropPoisonGeneratingFlags();
+    Cmp->setOperand(0, Phi);
+    Cmp->setPredicate(L.contains(Br->getSuccessor(0)) ? ICmpInst::ICMP_NE
+                                                      : ICmpInst::ICMP_EQ);
+    return true;
+  }
+  if (!Step->isOne())
     return false;
 
   Value *TripCount;
