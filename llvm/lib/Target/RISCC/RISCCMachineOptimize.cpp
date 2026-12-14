@@ -65,8 +65,8 @@ static cl::opt<cl::boolOrDefault> EnableLocalCopies(
     cl::desc("Coalesce physical-register copies using bounded local value "
              "analysis (default: size optimization)"));
 static cl::opt<bool> EnableStackValues(
-    "riscc-stack-values", cl::Hidden, cl::init(false),
-    cl::desc("Experimentally reuse available fixed-stack reloads on RISC-C"));
+    "riscc-stack-values", cl::Hidden, cl::init(true),
+    cl::desc("Reuse available fixed-stack reloads on RISC-C"));
 static cl::opt<bool>
     EnableInvariantCopies("riscc-invariant-copies", cl::Hidden, cl::init(false),
                           cl::desc("Experimentally hoist invariant physical "
@@ -972,11 +972,9 @@ static bool foldAddressOffsets(MachineFunction &MF) {
       }
       if (!Safe || Memory.empty())
         continue;
-      // For size, target read/modify/write addresses. Folding isolated loads
-      // can extend base lifetimes and disrupt load scheduling.
-      if (Default &&
-          (!llvm::any_of(Memory, [](auto *MI) { return MI->mayLoad(); }) ||
-           !llvm::any_of(Memory, [](auto *MI) { return MI->mayStore(); })))
+      // Shared bases amortize the live range across several accesses, even
+      // for read-only or write-only trees. Keep isolated accesses scheduled.
+      if (Default && Memory.size() == 1)
         continue;
       DenseMap<MachineInstr *, int64_t> NewOffsets;
       for (MachineInstr *MI : Memory) {
@@ -1656,7 +1654,8 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
         StackValues.clear();
         continue;
       }
-      if (MI.mayStore() || MI.modifiesRegister(RISCC::R7, &TRI))
+      if (MI.mayStore() || MI.modifiesRegister(RISCC::R7, &TRI) ||
+          (MI.mayLoad() && MI.hasOrderedMemoryRef()))
         StackValues.clear();
       SawTerminator |= MI.isTerminator();
       Register Dst;
@@ -1747,6 +1746,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
       } else if (EnableStackValues && Op == TII.getNativeOpcode(RISCC::LD) &&
                  MI.getNumOperands() == 3 &&
                  MI.getOperand(0).getReg() != RISCC::R7 &&
+                 MI.getOperand(1).isReg() && !MI.getOperand(1).isUndef() &&
                  MI.getOperand(1).getReg() == RISCC::R7 &&
                  MI.getOperand(2).isImm() && MI.hasOneMemOperand() &&
                  !MI.hasOrderedMemoryRef() &&

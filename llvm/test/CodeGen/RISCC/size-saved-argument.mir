@@ -1,0 +1,115 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-sreg-allocator -verify-machineinstrs %s -o - | FileCheck %s
+
+--- |
+  declare void @sink()
+  define void @two_args() optsize { ret void }
+  define void @tail_arg() minsize optsize { ret void }
+  define void @speed() { ret void }
+  define void @extra_use() optsize { ret void }
+  define void @load_gap() optsize { ret void }
+  define void @redefined() optsize { ret void }
+...
+---
+# CHECK-LABEL: name: two_args
+# CHECK: bb.0:
+# CHECK-NOT: $r6
+# CHECK: $r1 = LDI16 12345
+# CHECK-NEXT: CALL16
+# CHECK-NEXT: $r2 = LDI 7
+# CHECK-NEXT: $r3 = LDI16 12345
+# CHECK-NEXT: CALL16
+name: two_args
+tracksRegLiveness: true
+body: |
+  bb.0:
+    $r6 = LDI16 12345
+    $r1 = COPY $r6
+    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s7, implicit-def $r0, implicit $r1
+    $r2 = LDI 7
+    $r3 = COPY killed $r6
+    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s7, implicit-def $r0, implicit $r2, implicit $r3
+    RETS implicit $s7
+...
+---
+# CHECK-LABEL: name: tail_arg
+# CHECK: bb.0:
+# CHECK-NOT: $r4
+# CHECK: $r2 = LDI16 6789
+# CHECK-NEXT: CALL16
+# CHECK-NEXT: $r2 = LDI16 6789
+# CHECK-NEXT: TAIL16
+name: tail_arg
+tracksRegLiveness: true
+body: |
+  bb.0:
+    renamable $r4 = LDI16 6789
+    $r2 = COPY renamable $r4
+    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s7, implicit-def $r0, implicit $r2
+    $r2 = COPY killed renamable $r4
+    TAIL16 @sink, csr_riscc_callpreserved, implicit $s7, implicit $r2
+...
+---
+# CHECK-LABEL: name: speed
+# CHECK: $r4 = LDI16 6789
+# CHECK: $r2 = COPY $r4
+name: speed
+tracksRegLiveness: true
+body: |
+  bb.0:
+    $r4 = LDI16 6789
+    $r2 = COPY $r4
+    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s7, implicit-def $r0, implicit $r2
+    $r2 = COPY $r4
+    TAIL16 @sink, csr_riscc_callpreserved, implicit $s7, implicit $r2
+...
+---
+# CHECK-LABEL: name: extra_use
+# CHECK: $r5 = LDI16 4567
+# CHECK: $r1 = COPY $r5
+# CHECK: $r2 = XOR $r1, $r5
+name: extra_use
+tracksRegLiveness: true
+body: |
+  bb.0:
+    $r5 = LDI16 4567
+    $r3 = COPY $r5
+    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s7, implicit-def $r0, implicit $r3
+    $r1 = COPY $r5
+    $r2 = XOR $r1, $r5
+    TAIL16 @sink, csr_riscc_callpreserved, implicit $s7, implicit $r1, implicit $r2
+...
+---
+# CHECK-LABEL: name: load_gap
+# CHECK: $r3 = LD
+# CHECK-NEXT: $r5 = LDI16 9876
+# CHECK-NEXT: $r1 = ADD
+name: load_gap
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1
+    $r3 = LD $r1, 0
+    $r5 = LDI16 9876
+    $r1 = ADD $r1, $r3
+    $r2 = COPY $r5
+    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s7, implicit-def $r0, implicit $r1, implicit $r2
+    $r2 = COPY $r5
+    TAIL16 @sink, csr_riscc_callpreserved, implicit $s7, implicit $r2
+...
+---
+# CHECK-LABEL: name: redefined
+# CHECK: $r6 = LDI16 5432
+# CHECK: $r6 = LDI16 4321
+# CHECK-NEXT: $r1 = COPY $r6
+name: redefined
+tracksRegLiveness: true
+body: |
+  bb.0:
+    $r6 = LDI16 5432
+    $r1 = COPY $r6
+    CALL16 @sink, csr_riscc_callpreserved, implicit-def $s7, implicit-def $r0, implicit $r1
+    $r6 = LDI16 4321
+    $r1 = COPY $r6
+    TAIL16 @sink, csr_riscc_callpreserved, implicit $s7, implicit $r1
+...

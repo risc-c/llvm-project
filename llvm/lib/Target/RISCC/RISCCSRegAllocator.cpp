@@ -1060,6 +1060,92 @@ static bool consumeLoopSpills(MachineFunction &MF, const MachineLoopInfo &MLI) {
   return Changed;
 }
 
+// Two RC16 LDI16s cost the same four words as one LDI16 and two moves.
+// If the literal alone occupies a callee-save, rebuilding it at the argument
+// copies also removes the save/restore. Do not duplicate RC32 literal loads
+// or take away a scheduling gap from an existing load.
+static bool rematSavedArgument(MachineFunction &MF, MCRegister Reg,
+                               const TargetRegisterInfo &TRI) {
+  if (!MF.getFunction().hasOptSize() || MF.getFunction().hasOptNone() ||
+      MF.getSubtarget<RISCCSubtarget>().isRC32() || MF.size() != 1 ||
+      !MF.getRegInfo().tracksLiveness() || !MF.front().isReturnBlock() ||
+      MF.front().isLiveIn(Reg))
+    return false;
+
+  MachineInstr *Def = nullptr;
+  SmallVector<MachineInstr *, 2> Copies;
+  Register PendingArg;
+  for (MachineInstr &MI : MF.front()) {
+    if (MI.isBundled() || MI.isInlineAsm() || (MI.mayLoad() && !MI.isCall()))
+      return false;
+    if (PendingArg) {
+      if (MI.isCall() && MI.readsRegister(PendingArg, &TRI))
+        PendingArg = Register();
+      else if (MI.isCall() || MI.readsRegister(PendingArg, &TRI) ||
+               MI.modifiesRegister(PendingArg, &TRI))
+        return false;
+    }
+
+    // Include debug and implicit operands, and call regmask clobbers.
+    if (!MI.modifiesRegister(Reg, &TRI) &&
+        llvm::none_of(MI.operands(), [Reg](const MachineOperand &MO) {
+          return MO.isReg() && MO.getReg() == Reg;
+        }))
+      continue;
+    if (MI.getNumOperands() != 2 || MI.getFlags())
+      return false;
+    if (!Def) {
+      if (MI.getOpcode() != RISCC::LDI16 || MI.getOperand(0).getReg() != Reg ||
+          !MI.getOperand(1).isImm() || MI.peekDebugInstrNum())
+        return false;
+      Def = &MI;
+      continue;
+    }
+    if (PendingArg || Copies.size() == 2 || !MI.isFullCopy() ||
+        MI.getOperand(1).getReg() != Reg || MI.getOperand(1).isUndef())
+      return false;
+    PendingArg = MI.getOperand(0).getReg();
+    if (PendingArg == Reg || PendingArg == RISCC::R0 ||
+        PendingArg == RISCC::R7 || !RISCC::GPRRegClass.contains(PendingArg))
+      return false;
+    Copies.push_back(&MI);
+  }
+  if (PendingArg || Copies.size() != 2)
+    return false;
+
+  for (MachineInstr *Copy : Copies) {
+    Copy->setDesc(Def->getDesc());
+    Copy->getOperand(1).ChangeToImmediate(Def->getOperand(1).getImm());
+  }
+  Def->eraseFromParent();
+  return true;
+}
+
+// A reload whose first use is a call argument can use the outgoing link
+// as temporary storage. Do not trade a stack-to-stack transfer for MFS/ST:
+// that can lengthen the dependency chain for outgoing stack arguments.
+static bool feedsPrivateCall(const MachineFunction &MF, int FI,
+                             const TargetRegisterInfo &TRI) {
+  for (const MachineBasicBlock &BB : MF)
+    for (const MachineInstr &MI : BB) {
+      if (!MI.mayLoad() || !isSimpleSpillAccess(MI, FI))
+        continue;
+      Register R = MI.getOperand(0).getReg();
+      for (auto I = std::next(MI.getIterator()); I != BB.instr_end(); ++I) {
+        if (I->isDebugInstr())
+          continue;
+        if (I->isCall()) {
+          if (I->definesRegister(RISCC::S3, &TRI) && I->readsRegister(R, &TRI))
+            return true;
+          break;
+        }
+        if (I->readsRegister(R, &TRI) || I->modifiesRegister(R, &TRI))
+          break;
+      }
+    }
+  return false;
+}
+
 static bool allocateSRegisters(MachineFunction &MF,
                                const MachineBlockFrequencyInfo &MBFI,
                                const MachineLoopInfo &MLI) {
@@ -1096,9 +1182,14 @@ static bool allocateSRegisters(MachineFunction &MF,
          ++Saved) {
       MCRegister Reg = *Saved;
       if ((Reg == RISCC::R4 || Reg == RISCC::R5 || Reg == RISCC::R6) &&
-          MRI.isPhysRegUsed(Reg))
+          MRI.isPhysRegUsed(Reg)) {
+        if (rematSavedArgument(MF, Reg, TRI)) {
+          Changed = true;
+          continue;
+        }
         Candidates.push_back({SaturatingMultiply(EntryFrequency, uint64_t(2)),
                               CandidateKind::CalleeSave, -1, Reg});
+      }
     }
 
   // Calls define the link even when a function never returns. Only an actual
@@ -1146,6 +1237,18 @@ static bool allocateSRegisters(MachineFunction &MF,
         (Reg == Link && !IsLinkClobbered) || ReuseExplicit)
       Free.push_back(Reg);
 
+  // A call-only definition does not reserve S3 for the whole function.
+  // Try it last, without disturbing ordinary cache placement. SpillLiveness
+  // rejects ranges crossing the call even when its regmask preserves S3.
+  bool BorrowLink = !llvm::is_contained(Free, RISCC::S3) &&
+                    MRI.use_nodbg_empty(RISCC::S3) &&
+                    llvm::all_of(MRI.def_instructions(RISCC::S3),
+                                 [](const MachineInstr &MI) {
+                                   return MI.isCall() && !MI.isReturn();
+                                 });
+  if (BorrowLink)
+    Free.push_back(RISCC::S3);
+
   // Flexible candidates avoid the precolored link register until its value is
   // less valuable than all the other available cache entries.
   if (HasLink && !IsLinkClobbered)
@@ -1184,7 +1287,9 @@ static bool allocateSRegisters(MachineFunction &MF,
                llvm::none_of(SpillAssignments, [&](const auto &A) {
                  return A.second == Reg &&
                         Spills.Conflicts[C.FrameIndex].test(A.first);
-               });
+               }) &&
+               (!BorrowLink || Reg != RISCC::S3 ||
+                feedsPrivateCall(MF, C.FrameIndex, TRI));
       });
       if (It != Free.end())
         SpillAssignments.emplace_back(C.FrameIndex, *It);
@@ -1192,6 +1297,8 @@ static bool allocateSRegisters(MachineFunction &MF,
     }
 
     auto SRegIt = llvm::find_if(Free, [&](MCRegister Reg) {
+      if (BorrowLink && Reg == RISCC::S3)
+        return false;
       return (Reg == RISCC::S2 || Reg == RISCC::S3 || Reg == RISCC::S4 ||
               Reg == RISCC::S7) &&
              (!ReuseExplicit ||

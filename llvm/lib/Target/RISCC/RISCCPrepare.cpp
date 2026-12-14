@@ -8,7 +8,9 @@
 #include "RISCCPrepare.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/LoopInfo.h"
+#include "llvm/Analysis/ScalarEvolutionExpressions.h"
 #include "llvm/Analysis/SimplifyQuery.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/Analysis/TypeBasedAliasAnalysis.h"
@@ -25,6 +27,8 @@
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Local.h"
+#include "llvm/Transforms/Utils/LoopUtils.h"
+#include "llvm/Transforms/Utils/UnrollLoop.h"
 #include "llvm/Transforms/Utils/ValueMapper.h"
 
 using namespace llvm;
@@ -1290,6 +1294,108 @@ static bool fuseLinkWalk(Loop &Update, const LoopInfo &LI,
   return true;
 }
 
+// LSR can leave a scaled base and several related indices live across the
+// loop. A nonempty store stream already dereferences Base on every path to
+// the dedicated exit. Reuse it there without carrying over any inbounds flags.
+static bool reuseStoreBase(Value *Base, BasicBlock &Exit, ScalarEvolution &SE) {
+  auto *Start = dyn_cast<GetElementPtrInst>(Base);
+  if (!Start || Start->hasAllConstantIndices())
+    return false;
+  bool Changed = false;
+  for (Instruction &I : make_early_inc_range(Exit)) {
+    auto *GEP = dyn_cast<GetElementPtrInst>(&I);
+    if (!GEP || GEP->getType() != Base->getType() ||
+        GEP->getPointerOperand() == Base ||
+        !llvm::any_of(GEP->users(), [GEP](User *U) {
+          return getLoadStorePointerOperand(U) == GEP;
+        }))
+      continue;
+    auto *Delta = dyn_cast<SCEVConstant>(
+        SE.getMinusSCEV(SE.getSCEV(GEP), SE.getSCEV(Base)));
+    if (!Delta)
+      continue;
+    IRBuilder<> B(GEP);
+    Value *Ptr = B.CreatePtrAdd(Base, Delta->getValue(), "store.offset");
+    GEP->replaceAllUsesWith(Ptr);
+    RecursivelyDeleteTriviallyDeadInstructions(GEP);
+    Changed = true;
+  }
+  return Changed;
+}
+
+// Compact ST has a signed seven-bit word displacement. After LSR a small
+// fixed stream may cost fewer instructions fully unrolled, even at -Oz.
+static bool compactStoreLoop(Loop &L, LoopInfo &LI, DominatorTree &DT,
+                             ScalarEvolution &SE, AssumptionCache &AC) {
+  BasicBlock *Latch = L.getLoopLatch(), *Exit = L.getUniqueExitBlock();
+  if (!Exit || !L.isLoopSimplifyForm() || L.getNumBlocks() > 2 ||
+      L.getExitingBlock() != L.getHeader() ||
+      !hasSingleElement(L.getHeader()->phis()) ||
+      hasUnrollTransformation(&L) != TM_Unspecified)
+    return false;
+  const DataLayout &DL = Latch->getDataLayout();
+  auto *Ty = DL.getIntPtrType(Latch->getContext());
+  unsigned Word = DL.getPointerSize();
+  SmallVector<StoreInst *, 2> Stores;
+  for (BasicBlock *BB : L.blocks())
+    for (Instruction &I : *BB) {
+      if (auto *S = dyn_cast<StoreInst>(&I)) {
+        if (BB != Latch || S->isAtomic() || S->getPointerAddressSpace() != 0 ||
+            S->getValueOperand()->getType() != Ty || S->getAlign() < Word ||
+            !L.isLoopInvariant(S->getValueOperand()))
+          return false;
+        Stores.push_back(S);
+      } else if (!isa<PHINode, GetElementPtrInst, ICmpInst, UncondBrInst,
+                      CondBrInst>(I) &&
+                 I.getOpcode() != Instruction::Add)
+        return false;
+    }
+  if (Stores.empty())
+    return false;
+  unsigned Count = SE.getSmallConstantTripCount(&L);
+  if (!Count || SE.getSmallConstantMaxTripCount(&L) != Count)
+    return false;
+  // A pre-tested loop visits the header once more than the store block.
+  unsigned Trips = Count - (Latch != L.getHeader());
+  // Extra stores must cost less than the counter setup, address add,
+  // increment, compare and branch eliminated for a single recurrence.
+  if (Trips < 2 || Stores.size() * (Trips - 1) >= 5)
+    return false;
+
+  Value *Base = nullptr;
+  int64_t Low = INT64_MAX, High = INT64_MIN, Step = 0;
+  for (StoreInst *S : Stores) {
+    int64_t Offset;
+    auto *GEP = dyn_cast<GetElementPtrInst>(
+        GetPointerBaseWithConstantOffset(S->getPointerOperand(), Offset, DL));
+    if (!GEP || Offset % Word || !L.isLoopInvariant(GEP->getPointerOperand()) ||
+        (Base && Base != GEP->getPointerOperand()))
+      return false;
+    Base = GEP->getPointerOperand();
+    auto *IV = dyn_cast<SCEVAddRecExpr>(SE.getSCEV(GEP));
+    if (!IV || IV->getLoop() != &L || IV->getStart() != SE.getSCEV(Base))
+      return false;
+    auto *Stride = dyn_cast<SCEVConstant>(IV->getStepRecurrence(SE));
+    if (!Stride || !Stride->getAPInt().isStrictlyPositive() ||
+        (Step && Step != Stride->getAPInt().getSExtValue()))
+      return false;
+    Step = Stride->getAPInt().getSExtValue();
+    Low = std::min(Low, Offset);
+    High = std::max(High, Offset);
+  }
+  // Keep the stores within one stride, not several interleaved streams.
+  if (High - Low >= Step || Step % Word || !isInt<7>(Low / Word) ||
+      !isInt<7>((High + Step * (Trips - 1)) / Word))
+    return false;
+
+  bool Changed = reuseStoreBase(Base, *Exit, SE);
+  UnrollLoopOptions Options{};
+  Options.Count = Count;
+  auto Result = UnrollLoop(&L, Options, &LI, &SE, &DT, &AC, nullptr, nullptr,
+                           /*PreserveLCSSA=*/false);
+  return Changed || Result != LoopUnrollResult::Unmodified;
+}
+
 static bool prepare(Function &F) {
   bool Changed = simplifyUnsignedSquareOverflow(F);
   Changed |= widenNarrowRangeChecks(F);
@@ -1328,6 +1434,15 @@ static bool prepare(Function &F) {
     for (Loop *L : LI.getLoopsInPreorder())
       if (L->isInnermost())
         Changed |= prioritizeScanRange(*L);
+  if (F.hasOptSize() && !LI.empty()) {
+    TargetLibraryInfoImpl Impl(F.getParent()->getTargetTriple());
+    TargetLibraryInfo TLI(Impl, &F);
+    AssumptionCache AC(F);
+    ScalarEvolution SE(F, TLI, AC, DT, LI);
+    for (Loop *L : LI.getLoopsInPreorder())
+      if (L->isInnermost())
+        Changed |= compactStoreLoop(*L, LI, DT, SE, AC);
+  }
   Changed |= splitConstantReturns(F);
   return Changed;
 }

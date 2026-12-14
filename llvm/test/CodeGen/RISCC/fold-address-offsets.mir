@@ -21,6 +21,14 @@
 # DEFAULT: %2:{{gpr(32)?}} = COPY %0
 # DEFAULT: LD{{(32)?}} %2, 4
 # DEFAULT: ST{{(32)?}} %3, %2, 8
+# DEFAULT-LABEL: name: read_only
+# DEFAULT: %2:{{gpr(32)?}} = COPY %0
+# DEFAULT: LD{{(32)?}} %2, -4
+# DEFAULT: LD{{(32)?}} %2, 16
+# DEFAULT-LABEL: name: write_only
+# DEFAULT: %2:{{gpr(32)?}} = COPY %0
+# DEFAULT: ST{{(32)?}} %1, %2, 4
+# DEFAULT: ST{{(32)?}} %1, %2, 12
 
 # Fold the contribution of an address adjustment, not the full arithmetic
 # expression. Native loads and stores retain their order and actual address.
@@ -122,6 +130,11 @@ emit('subtract', head + [root, '  %3:RC = SUBSUFFIX %1, %2',
      '  RETS implicit $s7, implicit $r1'])
 emit('multi_memory', head + [root, '  %3:RC = LDSUFFIX %2, 0',
      '  STSUFFIX %3, %2, 4'] + ret)
+emit('read_only', head + [root, '  %3:RC = LDSUFFIX %2, -8',
+     '  %4:RC = LDSUFFIX %2, 12', '  %5:RC = ADDSUFFIX %3, %4',
+     '  $r1 = COPY %5', '  RETS implicit $s7, implicit $r1'])
+emit('write_only', head + [root, '  STSUFFIX %1, %2, 0',
+     '  STSUFFIX %1, %2, 8', '  RETS implicit $s7'])
 emit('negative_offset', head + ['  %2:RC = ADDISUFFIX %0, -4',
      '  %3:RC = LDSUFFIX %2, 4'] + ret)
 emit('cancelling_paths', head + [root, '  %3:RC = ADDSUFFIX %2, %1',

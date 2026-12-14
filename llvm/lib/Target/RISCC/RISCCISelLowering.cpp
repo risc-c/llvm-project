@@ -534,6 +534,84 @@ static SDValue combineReassociatedRotate(SDNode *N, SelectionDAG &DAG) {
   return {};
 }
 
+static unsigned rotateSplitCost(unsigned Bits, unsigned Count, unsigned Step) {
+  return divideCeil(Count, Step) + divideCeil(Bits - Count, Step) + 1;
+}
+
+// A second split rotate needs two shift endpoints and an OR even after
+// sharing prefixes. One destructive funnel and a copy save an instruction.
+// Two funnels break even, but can shorten long iterative shift chains.
+static SDValue combineNearbyRotates(SDNode *N, SelectionDAG &DAG) {
+  SDValue Ops[] = {N->getOperand(0), N->getOperand(1)};
+  EVT VT = N->getValueType(0);
+  unsigned Bits = VT.getSizeInBits();
+  unsigned Counts[2], Costs[2];
+  for (unsigned I = 0; I != 2; ++I) {
+    SDValue R = Ops[I];
+    if (!R.hasOneUse())
+      return {};
+    // InstCombine canonicalizes a half-turn of i16 to a byte swap.
+    if (Bits == 16 && R.getOpcode() == ISD::BSWAP) {
+      Counts[I] = 8;
+      Costs[I] = rotateSplitCost(Bits, 8, 8);
+      continue;
+    }
+    if ((R.getOpcode() != ISD::ROTL && R.getOpcode() != ISD::ROTR) ||
+        !isa<ConstantSDNode>(R.getOperand(1)))
+      return {};
+    unsigned C = R.getConstantOperandVal(1) & (Bits - 1);
+    if (!C)
+      return {};
+    Counts[I] = R.getOpcode() == ISD::ROTL ? C : Bits - C;
+    Costs[I] = std::min({C, Bits - C, rotateSplitCost(Bits, C, 8)});
+  }
+  SDValue X = Ops[0].getOperand(0);
+  unsigned Lo = std::min(Counts[0], Counts[1]);
+  unsigned Hi = std::max(Counts[0], Counts[1]);
+  unsigned Delta = Hi - Lo;
+  if (X != Ops[1].getOperand(0) || !Delta || Delta > 2)
+    return {};
+  if (Delta == 1) {
+    if (!DAG.getMachineFunction().getFunction().hasOptSize())
+      return {};
+  } else {
+    // Only trade two steps for splits with multi-instruction shifts on
+    // both sides and identical full-byte prefixes in each direction.
+    if (Lo <= 8 || Hi >= Bits - 8 || Lo / 8 != Hi / 8 || Lo % 8 == 0)
+      return {};
+  }
+  // Other arithmetic can keep X live, but competing shifts or rotates may
+  // already share the endpoints. Don't disrupt their lowering.
+  for (SDNode *U : X->users()) {
+    if (U == Ops[0].getNode() || U == Ops[1].getNode() ||
+        !llvm::is_contained(U->ops(), X))
+      continue;
+    if (U->getOpcode() != ISD::ADD && U->getOpcode() != ISD::SUB &&
+        U->getOpcode() != ISD::AND && U->getOpcode() != ISD::OR &&
+        U->getOpcode() != ISD::XOR)
+      return {};
+  }
+
+  // Prefer an aligned split or a shorter funnel chain. Short rotates already
+  // share their funnel steps; a tie lowers as a split for a shared input.
+  unsigned Base = Costs[1] < Costs[0] ? 1 : 0;
+  unsigned Other = 1 - Base;
+  unsigned C = Counts[Other];
+  if (std::min(C, Bits - C) < rotateSplitCost(Bits, C, 8))
+    return {};
+
+  // Known bits may eliminate a shift or the merge entirely.
+  if (!DAG.computeKnownBits(X).isUnknown())
+    return {};
+  unsigned Funnel = C > Counts[Base] ? RISCCISD::FSL1 : RISCCISD::FSR1;
+  SDLoc DL(N);
+
+  Ops[Other] = Ops[Base];
+  for (unsigned I = 0; I < Delta; ++I)
+    Ops[Other] = DAG.getNode(Funnel, DL, VT, Ops[Other], Ops[Other]);
+  return DAG.getNode(N->getOpcode(), DL, VT, Ops[0], Ops[1]);
+}
+
 SDValue RISCCTargetLowering::PerformDAGCombine(SDNode *N,
                                                DAGCombinerInfo &DCI) const {
   if (N->getOpcode() == ISD::STORE)
@@ -600,6 +678,13 @@ SDValue RISCCTargetLowering::PerformDAGCombine(SDNode *N,
 
   if (N->getOpcode() == ISD::ADD && N->getValueType(0) == VT)
     if (SDValue Result = combineCarryDecrement(N, DAG))
+      return Result;
+
+  if (STI.hasWideShift() && !STI.isNano() && N->getValueType(0) == VT &&
+      (N->getOpcode() == ISD::ADD || N->getOpcode() == ISD::SUB ||
+       N->getOpcode() == ISD::AND || N->getOpcode() == ISD::OR ||
+       N->getOpcode() == ISD::XOR))
+    if (SDValue Result = combineNearbyRotates(N, DAG))
       return Result;
 
   // With VSH a boolean rotate still needs both shifts and the merge.
@@ -907,8 +992,7 @@ SDValue RISCCTargetLowering::lowerFunnelShift(SDValue Op,
     if (High == Low) {
       unsigned Distance = std::min(Count, Bits - Count);
       unsigned ShiftStep = STI.hasWideShift() ? 8 : 1;
-      unsigned SplitCost = divideCeil(Count, ShiftStep) +
-                           divideCeil(Bits - Count, ShiftStep) + 1;
+      unsigned SplitCost = rotateSplitCost(Bits, Count, ShiftStep);
       // With other uses of the input, leave equal-cost forms as shifts: they
       // can share partial shifts with those uses and need no initial copy.
       if (Distance < SplitCost || (Distance == SplitCost && High.hasOneUse())) {
@@ -1776,6 +1860,26 @@ SDValue RISCCTargetLowering::lowerBRCC(SDValue Op, SelectionDAG &DAG) const {
     if (!CanCompare && !STI.isNano())
       CanCompare = useSubtractionSignTest(LHS, Immediate, CC, DAG);
     if (CanCompare) {
+      // Move a single tested bit into the sign position instead of loading a
+      // mask and ANDing it. Keep cheap byte masks and shared results intact.
+      if (Immediate == 0 && (CC == ISD::SETEQ || CC == ISD::SETNE) &&
+          STI.hasWideShift() && !STI.isNano() && LHS.getOpcode() == ISD::AND &&
+          LHS.hasOneUse()) {
+        // Multi-bit shifts can be iterative. For speed, only replace the
+        // mask load and AND when a single shift step suffices.
+        unsigned Limit =
+            DAG.getMachineFunction().getFunction().hasOptSize() ? 8 : 1;
+        auto *Mask = dyn_cast<ConstantSDNode>(LHS.getOperand(1));
+        if (Mask && Mask->getAPIntValue().isPowerOf2() &&
+            !Mask->getAPIntValue().isIntN(8) &&
+            Mask->getAPIntValue().countl_zero() <= Limit) {
+          auto VT = STI.getXLenVT();
+          LHS = DAG.getNode(ISD::SHL, DL, VT, LHS.getOperand(0),
+                            DAG.getConstant(Mask->getAPIntValue().countl_zero(),
+                                            DL, VT));
+          CC = CC == ISD::SETEQ ? ISD::SETGE : ISD::SETLT;
+        }
+      }
       // A sign-only test does not need the numerical value of a sign
       // extension. Move its sign bit to the native sign position and leave
       // it there. Keep shared extensions intact and avoid long shift chains

@@ -1,9 +1,9 @@
 # REQUIRES: riscc-registered-target
-# RUN: llc -mtriple=riscc-none-elf -mcpu=full -mattr=+rc32 -riscc-stack-values -run-pass=riscc-postra-optimize \
+# RUN: llc -mtriple=riscc-none-elf -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize \
 # RUN:   -verify-machineinstrs %s -o - | FileCheck %s
 # RUN: sed -e 's/MOV32/MOV/g' -e 's/ADDI32/ADDI/g' -e 's/LDI32/LDI/g' -e 's/LD32/LD/g' -e 's/ST32/ST/g' \
 # RUN:   -e 's/(s32)/(s16)/g' -e 's/size: 4/size: 2/g' -e 's/alignment: 4/alignment: 2/g' %s | llc -x mir \
-# RUN:   -mtriple=riscc-none-elf -mcpu=full -riscc-stack-values -run-pass=riscc-postra-optimize -verify-machineinstrs \
+# RUN:   -mtriple=riscc-none-elf -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs \
 # RUN:   -o - | FileCheck %s
 
 # A native load from one fixed stack slot can forward an already live GPR
@@ -26,6 +26,7 @@
 # CHECK:       ST{{(32)?}} $r2, $r3, 4
 # CHECK:       $r4 = LD{{(32)?}} $r7, 0
 # CHECK-LABEL: name: stack_volatile
+# CHECK:       $r3 = LD{{(32)?}} $r7, 0
 # CHECK:       $r1 = LD{{(32)?}} $r7, 0 :: (volatile load (s{{(16|32)}}){{.*}})
 # CHECK:       $r2 = LD{{(32)?}} $r7, 0
 # CHECK-LABEL: name: stack_offset
@@ -120,9 +121,10 @@ fixedStack:
 body: |
   bb.0:
     liveins: $r1, $r2, $r7, $s7
+    $r3 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
     $r1 = LD32 $r7, 0 :: (volatile load (s32) from %fixed-stack.0)
     $r2 = LD32 $r7, 0 :: (load (s32) from %fixed-stack.0)
-    RETS implicit $s7, implicit $r1, implicit $r2
+    RETS implicit $s7, implicit $r1, implicit $r2, implicit $r3
 ...
 ---
 name: stack_offset

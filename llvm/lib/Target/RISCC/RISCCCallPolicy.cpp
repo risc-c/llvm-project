@@ -26,14 +26,16 @@ static cl::opt<bool> EnablePrivateNarrowCalls(
 static cl::opt<unsigned> PrivateArgumentRegisters(
     "riscc-private-arg-registers", cl::Hidden, cl::init(6),
     cl::desc(
-        "Maximum argument registers in size-optimized private RISC-C calls"));
+        "Maximum argument registers in private RISC-C calls"));
 
-// Private argument and extension policies need a closed set of size-oriented
-// direct calls. Reject musttail on either side: it requires exact ABI matching.
+// Require a closed set of direct calls with matching optimization goals.
+// Reject musttail on either side: it requires exact ABI matching.
 // Calls is usable only when this returns true.
-bool collectPrivateCalls(Function &F, SmallVectorImpl<CallInst *> &Calls) {
+bool collectPrivateCalls(Function &F, SmallVectorImpl<CallInst *> &Calls,
+                         bool AllowSpeedLeaf = false) {
   if (F.isDeclaration() || !F.hasLocalLinkage() || F.hasAddressTaken() ||
-      F.use_empty() || F.isVarArg() || !F.hasOptSize() || F.hasOptNone() ||
+      F.use_empty() || F.isVarArg() || F.hasOptNone() ||
+      (!F.hasOptSize() && !AllowSpeedLeaf) ||
       (F.getCallingConv() != CallingConv::C &&
        F.getCallingConv() != CallingConv::Fast) ||
       F.hasFnAttribute("interrupt") || F.hasFnAttribute(Attribute::Naked))
@@ -44,18 +46,25 @@ bool collectPrivateCalls(Function &F, SmallVectorImpl<CallInst *> &Calls) {
     if (!CI || CI->getCalledFunction() != &F || CI->isMustTailCall() ||
         CI->getFunctionType() != F.getFunctionType() ||
         CI->getCallingConv() != F.getCallingConv() ||
-        !CI->getFunction()->hasOptSize() || CI->getFunction()->hasOptNone())
+        CI->getFunction()->hasOptSize() != F.hasOptSize() ||
+        CI->getFunction()->hasOptNone())
+      return false;
+    // A caller can forward incoming stack slots in a sibling transfer.
+    // Extra call-clobbered arguments can force a normal call instead.
+    if (!F.hasOptSize() && CI->isTailCall() &&
+        isa_and_nonnull<ReturnInst>(CI->getNextNode()))
       return false;
     Calls.push_back(CI);
   }
   for (BasicBlock &BB : F)
     for (Instruction &I : BB)
-      if (auto *CI = dyn_cast<CallInst>(&I); CI && CI->isMustTailCall())
+      if (auto *CI = dyn_cast<CallBase>(&I);
+          CI && (!F.hasOptSize() || CI->isMustTailCall()))
         return false;
   return true;
 }
 
-// The public ABI is unchanged. A closed set of size-oriented direct calls can
+// The public ABI is unchanged. A closed set of direct calls can
 // use otherwise callee-saved GPRs for arguments, with those registers becoming
 // call-clobbered at both ends. Recompute the contract after IR optimization;
 // stale annotations must not survive exposure of a function's address.
@@ -66,7 +75,8 @@ bool selectArgumentRegisters(Module &M) {
     unsigned Count = 3;
     SmallVector<CallInst *, 8> Calls;
     bool Eligible =
-        PrivateArgumentRegisters > 3 && collectPrivateCalls(F, Calls);
+        PrivateArgumentRegisters > 3 &&
+        collectPrivateCalls(F, Calls, /*AllowSpeedLeaf=*/true);
     if (Eligible) {
       unsigned Limit = std::min(unsigned(PrivateArgumentRegisters), 6u);
       if (F.getFnAttribute("target-cpu").getValueAsString() == "nano")
