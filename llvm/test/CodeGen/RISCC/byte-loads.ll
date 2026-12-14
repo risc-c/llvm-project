@@ -16,7 +16,7 @@ define i16 @sign_extend_byte_register(i16 %value) {
 ; COMMON:       andi r1, 255
 ; COMMON-NEXT:  xori r1, 128
 ; COMMON-NEXT:  addi r1, -128
-; COMMON-NEXT:  {{ret s3|jalr r0, r6}}
+; COMMON-NEXT:  {{ret s3|jalr r0, r7}}
   %byte_value = trunc i16 %value to i8
   %extended = sext i8 %byte_value to i16
   ret i16 %extended
@@ -25,7 +25,7 @@ define i16 @sign_extend_byte_register(i16 %value) {
 define i16 @load_byte_direct(ptr %address) {
 ; COMMON-LABEL: load_byte_direct:
 ; COMMON:       ldb r1, [r1]
-; COMMON-NEXT:  {{ret s3|jalr r0, r6}}
+; COMMON-NEXT:  {{ret s3|jalr r0, r7}}
   %value = load i8, ptr %address, align 1
   %extended = zext i8 %value to i16
   ret i16 %extended
@@ -35,7 +35,7 @@ define i16 @load_byte_index(ptr %base, i16 %index) {
 ; COMMON-LABEL: load_byte_index:
 ; COMMON:       add [[ADDRESS:r[0-6]]], r1, r2
 ; COMMON-NEXT:  ldb r1, {{\[}}[[ADDRESS]]{{\]}}
-; COMMON-NEXT:  {{ret s3|jalr r0, r6}}
+; COMMON-NEXT:  {{ret s3|jalr r0, r7}}
   %address = getelementptr i8, ptr %base, i16 %index
   %value = load i8, ptr %address, align 1
   %extended = zext i8 %value to i16
@@ -46,7 +46,7 @@ define i16 @load_byte_offset(ptr %base) {
 ; COMMON-LABEL: load_byte_offset:
 ; COMMON:       addi r1, 5
 ; COMMON-NEXT:  ldb r1, [r1]
-; COMMON-NEXT:  {{ret s3|jalr r0, r6}}
+; COMMON-NEXT:  {{ret s3|jalr r0, r7}}
   %address = getelementptr i8, ptr %base, i16 5
   %value = load i8, ptr %address, align 1
   %extended = zext i8 %value to i16
@@ -57,7 +57,7 @@ define i16 @load_byte_global() {
 ; COMMON-LABEL: load_byte_global:
 ; COMMON:       ldi16 [[ADDRESS:r[0-6]]], byte
 ; COMMON-NEXT:  ldb r1, {{\[}}[[ADDRESS]]{{\]}}
-; COMMON-NEXT:  {{ret s3|jalr r0, r6}}
+; COMMON-NEXT:  {{ret s3|jalr r0, r7}}
   %value = load i8, ptr @byte, align 1
   %extended = zext i8 %value to i16
   ret i16 %extended
@@ -70,7 +70,7 @@ define i16 @load_signed_byte_direct(ptr %address) {
 ; NANO:         ldb r1, [r1]
 ; NANO-NEXT:    xori r1, 128
 ; NANO-NEXT:    addi r1, -128
-; NANO-NEXT:    jalr r0, r6
+; NANO-NEXT:    jalr r0, r7
   %value = load i8, ptr %address, align 1
   %extended = sext i8 %value to i16
   ret i16 %extended
@@ -84,7 +84,7 @@ define i16 @load_signed_byte_index(ptr %base, i16 %index) {
 ; NANO-NEXT:    ldb r1, {{\[}}[[ADDRESS]]{{\]}}
 ; NANO-NEXT:    xori r1, 128
 ; NANO-NEXT:    addi r1, -128
-; NANO-NEXT:    jalr r0, r6
+; NANO-NEXT:    jalr r0, r7
   %address = getelementptr i8, ptr %base, i16 %index
   %value = load i8, ptr %address, align 1
   %extended = sext i8 %value to i16

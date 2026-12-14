@@ -11,6 +11,7 @@
 #include "llvm/IR/PassManager.h"
 
 namespace llvm {
+bool isRISCCZeroPageFunction(const Function &F);
 class ModulePass;
 class PassRegistry;
 class RISCCCallPolicyPass : public PassInfoMixin<RISCCCallPolicyPass> {

@@ -17,8 +17,9 @@
 # RUN:   FileCheck %s --check-prefix=MERGED-SYS
 # RUN: %python patch-flags.py full.o missing-abi.o 0x10
 # RUN: %python patch-flags.py full.o old-abi.o 0x11
-# RUN: %python patch-flags.py full.o nano.o 0x41
-# RUN: %python patch-flags.py full.o nano-rc32.o 0x141
+# RUN: %python patch-flags.py full.o nano.o 0x42
+# RUN: %python patch-flags.py full.o old-nano.o 0x41
+# RUN: %python patch-flags.py full.o nano-rc32.o 0x142
 # RUN: %python patch-flags.py full.o rc32.o 0x112
 # RUN: %python patch-flags.py full.o rc32x.o 0x312
 # RUN: %python patch-flags.py full.o missing-profile.o 0x2
@@ -28,6 +29,8 @@
 # RUN:   FileCheck %s --check-prefix=MISSING-ABI
 # RUN: not ld.lld -m elf32lriscc -e 0 old-abi.o min.o -o bad 2>&1 | \
 # RUN:   FileCheck %s --check-prefix=OLD-ABI
+# RUN: not ld.lld -m elf32lriscc -e 0 old-nano.o nano.o -o bad 2>&1 | \
+# RUN:   FileCheck %s --check-prefix=OLD-NANO
 # RUN: ld.lld -m elf32lriscc -e 0 nano.o -o nano
 # RUN: llvm-readobj --file-headers nano | FileCheck %s --check-prefix=NANO
 # RUN: not ld.lld -m elf32lriscc -e 0 nano-rc32.o -o bad 2>&1 | \
@@ -82,8 +85,9 @@
 
 # MISSING-ABI: error: missing-abi.o: unsupported RISC-C ABI flags 0x0 (expected ABI v1)
 # OLD-ABI: error: old-abi.o: unsupported RISC-C ABI flags 0x1 (expected ABI v1)
-# NANO: Flags [ (0x41)
-# NANO: EF_RISCC_ABI_V0 (0x1)
+# OLD-NANO: error: old-nano.o: unsupported RISC-C ABI flags 0x1 (expected ABI v1)
+# NANO: Flags [ (0x42)
+# NANO: EF_RISCC_ABI_V1 (0x2)
 # NANO: EF_RISCC_PROFILE_NANO (0x40)
 # NANO-RC32: error: nano-rc32.o: RC32 has no Nano profile
 # MIXED-NANO: error: cannot link incompatible RISC-C Nano and mainline profiles

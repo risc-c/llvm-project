@@ -1,18 +1,18 @@
 # REQUIRES: riscc-registered-target
 # RUN: llc -mtriple=riscc -mcpu=full -run-pass=prolog-epilog -verify-machineinstrs %s -o - | FileCheck %s \
-# RUN:   --check-prefix=RC16
+# RUN:   --check-prefix=RC16 -DSP=r7
 # RUN: llc -mtriple=riscc -mcpu=min -run-pass=prolog-epilog -verify-machineinstrs %s -o - | FileCheck %s \
-# RUN:   --check-prefix=RC16
+# RUN:   --check-prefix=RC16 -DSP=r7
 # RUN: llc -mtriple=riscc -mcpu=sys -run-pass=prolog-epilog -verify-machineinstrs %s -o - | FileCheck %s \
-# RUN:   --check-prefix=RC16
+# RUN:   --check-prefix=RC16 -DSP=r7
 # RUN: sed -e 's/FRAMEADDR/FRAMEADDR32/g' -e 's/size: 2/size: 4/g' -e 's/alignment: 2/alignment: 4/g' %s | llc -x mir \
 # RUN:   -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=prolog-epilog -verify-machineinstrs -o - | FileCheck %s \
 # RUN:   --check-prefix=RC32
 # RUN: sed -e 's/FRAMEADDR/FRAMEADDR32/g' -e 's/size: 2/size: 4/g' -e 's/alignment: 2/alignment: 4/g' %s | llc -x mir \
 # RUN:   -mtriple=riscc -mcpu=min -mattr=+rc32 -run-pass=prolog-epilog -verify-machineinstrs -o - | FileCheck %s \
 # RUN:   --check-prefix=RC32
-# RUN: sed -e 's/RETS implicit \$s3/RET_NANO $r6/g' -e 's/, \$s3//g' %s | llc -x mir -mtriple=riscc -mcpu=nano \
-# RUN:   -run-pass=prolog-epilog -verify-machineinstrs -o - | FileCheck %s --check-prefix=RC16
+# RUN: sed -e 's/RETS implicit \$s3/RET_NANO $r7/g' -e 's/\$r6, \$s3/$r7/g' -e 's/, implicit \$r6//g' %s | llc -x mir -mtriple=riscc -mcpu=nano \
+# RUN:   -run-pass=prolog-epilog -verify-machineinstrs -o - | FileCheck %s --check-prefix=RC16 -DSP=r6
 #
 # Every other allocatable register is live across the address calculation.
 # Its own destination is enough to materialize a large offset; no other GPR
@@ -23,7 +23,7 @@
 # RC16-NOT: ST
 # RC16-NOT: = LD {{.*}}
 # RC16: $r1 = LDI16 300
-# RC16-NEXT: $r1 = ADD $r7, killed $r1
+# RC16-NEXT: $r1 = ADD $[[SP]], killed $r1
 # RC16-NOT: ST
 # RC16-NOT: = LD
 # RC16-NOT: frame-destroy

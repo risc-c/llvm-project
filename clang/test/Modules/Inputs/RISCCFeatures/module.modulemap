@@ -5,6 +5,7 @@ module RISCCFeatures {
   module sys { requires sys }
   module system { requires system }
   module jal16 { requires jal16 }
+  module jalz { requires jalz }
   module mul { requires mul }
   module mulhu { requires mulhu }
   module divu { requires divu }

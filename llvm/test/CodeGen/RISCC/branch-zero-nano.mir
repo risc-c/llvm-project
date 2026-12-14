@@ -35,17 +35,17 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r3, $r6
+    liveins: $r3, $r7
     $r0 = MOV $r3
     BEQZ %bb.2, implicit $r0
   bb.1:
-    liveins: $r6
-    RET_NANO $r6
+    liveins: $r7
+    RET_NANO $r7
   bb.2:
-    liveins: $r6
+    liveins: $r7
     $r3 = LDI 0
     $r0 = LDI 0
-    RET_NANO $r6, implicit $r3, implicit $r0
+    RET_NANO $r7, implicit $r3, implicit $r0
 ...
 ---
 name: fallthrough_zero
@@ -53,15 +53,15 @@ tracksRegLiveness: true
 body: |
   bb.0:
     successors: %bb.1, %bb.2
-    liveins: $r1, $r6
+    liveins: $r1, $r7
     $r0 = MOV $r1
     BNEZ %bb.2, implicit $r0
   bb.1:
-    liveins: $r6
+    liveins: $r7
     $r1 = LDI 0
-    RET_NANO $r6, implicit $r1
+    RET_NANO $r7, implicit $r1
   bb.2:
-    liveins: $r6
+    liveins: $r7
     $r1 = LDI 0
-    RET_NANO $r6, implicit $r1
+    RET_NANO $r7, implicit $r1
 ...

@@ -25,6 +25,7 @@ enum Fixups {
   fixup_tpoff_lo8,
   fixup_tpoff_hi8,
   fixup_insn_align,
+  fixup_jalz8,
   LastTargetFixupKind,
   NumTargetFixupKinds = LastTargetFixupKind - FirstTargetFixupKind
 };

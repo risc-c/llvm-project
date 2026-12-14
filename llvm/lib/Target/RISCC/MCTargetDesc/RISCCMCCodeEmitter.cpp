@@ -41,8 +41,6 @@ class RISCCMCCodeEmitter final : public MCCodeEmitter {
   unsigned branchImmediate(const MCOperand &Op,
                            SmallVectorImpl<MCFixup> &Fixups, RISCC::Fixups Kind,
                            SMLoc Loc) const;
-  unsigned codeImmediate(const MCOperand &Op, SmallVectorImpl<MCFixup> &Fixups,
-                         unsigned Offset, SMLoc Loc, bool IsRC32) const;
   uint64_t getBinaryCodeForInstr(const MCInst &MI,
                                  SmallVectorImpl<MCFixup> &Fixups,
                                  const MCSubtargetInfo &STI) const;
@@ -90,31 +88,6 @@ unsigned RISCCMCCodeEmitter::branchImmediate(const MCOperand &Op,
     Expr = TargetExpr->getSubExpr();
   }
   Fixups.push_back(MCFixup::create(0, Expr, Kind, true));
-  return 0;
-}
-
-unsigned RISCCMCCodeEmitter::codeImmediate(const MCOperand &Op,
-                                           SmallVectorImpl<MCFixup> &Fixups,
-                                           unsigned Offset, SMLoc Loc,
-                                           bool IsRC32) const {
-  if (Op.isImm()) {
-    int64_t Value = Op.getImm();
-    uint64_t Limit = IsRC32 ? 0x1fffff : 0xffff;
-    if ((Value & 1) || Value < 0 || uint64_t(Value) > Limit) {
-      Ctx.reportError(Loc, "direct target is not an aligned JALL byte address");
-      return 0;
-    }
-    return Value;
-  }
-  const MCExpr *Expr = Op.getExpr();
-  MCValue Value;
-  if (Expr->evaluateAsRelocatable(Value, nullptr) && Value.getSpecifier()) {
-    if (Value.getSpecifier() != RISCCMCExpr::VK_CODE)
-      Ctx.reportError(Loc, "only code() is valid on a direct control target");
-  }
-  Fixups.push_back(
-      MCFixup::create(IsRC32 ? 0 : Offset, Expr,
-                      IsRC32 ? RISCC::fixup_jall21 : RISCC::fixup_code16));
   return 0;
 }
 
@@ -210,8 +183,37 @@ uint64_t
 RISCCMCCodeEmitter::getCodeTargetEncoding(const MCInst &MI, unsigned OpNo,
                                           SmallVectorImpl<MCFixup> &Fixups,
                                           const MCSubtargetInfo &STI) const {
-  return codeImmediate(MI.getOperand(OpNo), Fixups, 2, MI.getLoc(),
-                       STI.hasFeature(RISCC::FeatureRC32));
+  const MCOperand &Op = MI.getOperand(OpNo);
+  bool IsJALZ =
+      MI.getOpcode() == RISCC::JALZ || MI.getOpcode() == RISCC::JALZ_NANO;
+  bool IsRC32 = STI.hasFeature(RISCC::FeatureRC32);
+  if (Op.isImm()) {
+    uint64_t Value = Op.getImm();
+    if (IsJALZ) {
+      if (!RISCC::isJALZTarget(Value)) {
+        Ctx.reportError(MI.getLoc(),
+                        "JALZ target must be an even byte address in 0..510");
+        return 0;
+      }
+    } else if ((Value & 1) || Value > (IsRC32 ? 0x1fffff : 0xffff)) {
+      Ctx.reportError(MI.getLoc(),
+                      "direct target is not an aligned JALL byte address");
+      return 0;
+    }
+    return Value;
+  }
+  const MCExpr *Expr = Op.getExpr();
+  MCValue Value;
+  if (Expr->evaluateAsRelocatable(Value, nullptr) && Value.getSpecifier() &&
+      Value.getSpecifier() != RISCCMCExpr::VK_CODE)
+    Ctx.reportError(MI.getLoc(),
+                    "only code() is valid on a direct control target");
+  RISCC::Fixups Kind = IsJALZ   ? RISCC::fixup_jalz8
+                       : IsRC32 ? RISCC::fixup_jall21
+                                : RISCC::fixup_code16;
+  Fixups.push_back(
+      MCFixup::create(Kind == RISCC::fixup_code16 ? 2 : 0, Expr, Kind));
+  return 0;
 }
 
 uint64_t

@@ -17,6 +17,8 @@
 ; RUN:   -o %t/min.s
 ; RUN: llc -mtriple=riscc -mcpu=nano -riscc-private-arg-registers=6 -verify-machineinstrs %t/eligible.ll -o - | \
 ; RUN:   FileCheck %s --check-prefix=NANO
+; RUN: llc -mtriple=riscc -mcpu=nano -riscc-private-arg-registers=6 -stop-after=finalize-isel -verify-machineinstrs \
+; RUN:   %t/eligible.ll -o - | FileCheck %s --check-prefix=NANO-MASK
 ; RUN: llc -mtriple=riscc -mcpu=full -riscc-private-arg-registers=6 -stop-after=finalize-isel -verify-machineinstrs \
 ; RUN:   %t/eligible.ll -o - | FileCheck %s --check-prefix=MASK
 ; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-private-arg-registers=6 -stop-after=finalize-isel \
@@ -62,11 +64,15 @@
 ; ASM: {{jall|jalr}} s7,
 ; ASM: ret s3
 
-; Nano retains R6 for its link; the sixth argument remains on the stack.
+; Nano reserves R6 for SP. R7 holds the link, so argument six stays on the stack.
+; NANO-MASK-LABEL: name: call_four
+; NANO-MASK: @four, CustomRegMask($r5,$r6)
+; NANO-MASK-LABEL: name: call_six
+; NANO-MASK: @six, CustomRegMask($r6)
 ; NANO-LABEL: six:
-; NANO: ld r{{[0-5]}}, [r7 + 0]
-; NANO-NOT: st r6,
-; NANO: jalr r0, r6
+; NANO: ld r{{[0-5]}}, [r6 + 0]
+; NANO-NOT: st r7,
+; NANO: jalr r0, r7
 
 ; Each private call clobbers exactly its additional argument registers. A
 ; public call made from a six-register private function still has the public

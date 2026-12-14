@@ -26,7 +26,7 @@ unsigned llvm::getRISCCArgumentRegisterCount(const Function &F,
       F.getFnAttribute("riscc-private-reg-args").getValueAsString();
   if (Value.getAsInteger(10, Count) || Count < 3 || Count > 6)
     return 3;
-  // llc's CPU need not appear in IR attributes. Nano's link always reserves R6.
+  // llc's CPU need not appear in IR attributes. Nano always uses R6 as SP.
   return STI.isNano() ? std::min(Count, 5u) : Count;
 }
 

@@ -66,7 +66,7 @@ RISCCTargetLowering::RISCCTargetLowering(const TargetMachine &TM,
   MVT XLenVT = STI.getXLenVT();
   addRegisterClass(XLenVT, STI.getGPRClass());
   computeRegisterProperties(STI.getRegisterInfo());
-  setStackPointerRegisterToSaveRestore(RISCC::R7);
+  setStackPointerRegisterToSaveRestore(STI.getStackPointer());
   setBooleanContents(ZeroOrOneBooleanContent);
   setMinFunctionAlignment(Align(2));
   setPrefFunctionAlignment(Align(2));
@@ -2102,7 +2102,7 @@ SDValue RISCCTargetLowering::LowerFormalArguments(
                    getRISCCArgumentRegisterCount(MF.getFunction(), STI));
   if (STI.isNano()) {
     Register ReturnAddress =
-        MF.addLiveIn(RISCC::R6, &RISCC::GPRNanoCallerRegClass);
+        MF.addLiveIn(RISCC::R7, &RISCC::GPRNanoCallerRegClass);
     MF.getInfo<RISCCMachineFunctionInfo>()->setReturnAddressReg(ReturnAddress);
   }
 
@@ -2321,7 +2321,8 @@ SDValue RISCCTargetLowering::LowerCall(CallLoweringInfo &CLI,
     if (VA.isRegLoc()) {
       RegArgs.emplace_back(VA.getLocReg(), V);
     } else {
-      SDValue SP = DAG.getCopyFromReg(Chain, DL, RISCC::R7, STI.getXLenVT());
+      SDValue SP =
+          DAG.getCopyFromReg(Chain, DL, STI.getStackPointer(), STI.getXLenVT());
       SDValue Addr = DAG.getNode(
           ISD::ADD, DL, STI.getXLenVT(), SP,
           DAG.getConstant(VA.getLocMemOffset(), DL, STI.getXLenVT()));
@@ -2339,7 +2340,7 @@ SDValue RISCCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   }
 
   MCRegister CalleeLink =
-      STI.isNano() ? RISCC::R6 : getDirectCalleeLink(CLI.Callee);
+      STI.isNano() ? RISCC::R7 : getDirectCalleeLink(CLI.Callee);
   bool UsesPrivateLink = !STI.isNano() && CalleeLink == RISCC::S7;
 
   if (CLI.IsTailCall && !STI.isNano()) {

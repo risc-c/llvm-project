@@ -295,6 +295,23 @@ let isBranch = 1, isTerminator = 1, isBarrier = 1 in
 def JMP8 : RB<0b100, (outs), (ins brtarget:$target), "jmp8\t$target",
               [(br bb:$target)]>;
 
+// Absolute byte address: bit zero is implicit, and bit eight occupies its
+// place in the instruction. Unlike a branch, this never depends on the PC.
+// The opcode is common to all profiles; only the implicit link differs.
+class JalZ<Register Link> : RISCCInst16<(outs), (ins codeaddr:$target),
+                                        "jalz\t$target"> {
+  bits<9> target;
+  let Inst{15-8} = 0xbf;
+  let Inst{7-1} = target{7-1};
+  let Inst{0} = target{8};
+  let isCall = 1;
+  let Defs = [Link];
+}
+let Predicates = [NoNanoPred] in
+def JALZ : JalZ<S7>;
+let Predicates = [IsNanoPred], DecoderNamespace = "Nano" in
+def JALZ_NANO : JalZ<R7>;
+
 // Three-register ALU operations.
 foreach W = [Native16, Native32] in {
 let Predicates = W.Predicates, DecoderNamespace = W.DecoderNamespace in {
@@ -417,7 +434,7 @@ def "LDX"#W.Suffix : RR<0x08, (outs W.RC:$rd), (ins W.RC:$ra, W.RC:$rb),
 def "LDB"#W.Suffix : RRDirectA<0x0a, 0b000, (outs W.RC:$rd), (ins W.RC:$ra),
     "ldb\t$rd, [$ra]">, NativeInst<"LDB", W>;
 let Predicates = W.MainlinePredicates in
-def "LDBS"#W.Suffix : RRDirectA<0x0e, 0b000, (outs W.RC:$rd), (ins W.RC:$ra),
+def "LDBS"#W.Suffix : RRDirectA<0x0a, 0b001, (outs W.RC:$rd), (ins W.RC:$ra),
     "ldbs\t$rd, [$ra]">, NativeInst<"LDBS", W>;
 }
 let mayStore = 1 in
@@ -428,7 +445,7 @@ def "STB"#W.Suffix : RRDirectA<0x0b, 0b000, (outs), (ins W.RC:$rd, W.RC:$ra),
 let Predicates = [IsRC32Pred], mayLoad = 1 in {
 def LDH : RRDirectA<0x0a, 0b010, (outs GPR32:$rd), (ins GPR32:$ra),
                     "ldh\t$rd, [$ra]">;
-def LDHS : RRDirectA<0x0e, 0b010, (outs GPR32:$rd), (ins GPR32:$ra),
+def LDHS : RRDirectA<0x0a, 0b011, (outs GPR32:$rd), (ins GPR32:$ra),
                      "ldhs\t$rd, [$ra]">;
 }
 let Predicates = [IsRC32Pred], mayStore = 1 in
@@ -552,7 +569,7 @@ def CALL_MIN : Pseudo<(outs), (ins codeaddr:$target)> {
   let Size = 6;
 }
 let Predicates = [IsNanoPred], isCall = 1, isCodeGenOnly = 1,
-    Defs = [R6, R0] in
+    Defs = [R7, R0] in
 def CALL_NANO : Pseudo<(outs), (ins codeaddr:$target)> {
   let Size = 6;
 }
@@ -568,7 +585,7 @@ def CALL32_LITERAL : Pseudo<(outs), (ins cpaddr32:$target)> {
   let Size = 4;
 }
 let Predicates = [IsNanoPred], isCall = 1,
-    Defs = [R6, R0] in
+    Defs = [R7, R0] in
 def CALL_NANO_REG : Pseudo<(outs), (ins GPR:$target),
                             [(RISCCcall GPR:$target)]> {
   let Size = 2;
@@ -627,7 +644,7 @@ let Predicates = [NoLongJallPred], Uses = [S3], isCodeGenOnly = 1 in
 def TAIL_MIN : Pseudo<(outs), (ins codeaddr:$target)> {
   let Size = 6;
 }
-let Predicates = [IsNanoPred], Uses = [R6], isCodeGenOnly = 1 in
+let Predicates = [IsNanoPred], Uses = [R7], isCodeGenOnly = 1 in
 def TAIL_NANO : Pseudo<(outs), (ins codeaddr:$target)> {
   let Size = 6;
 }
@@ -645,7 +662,7 @@ def TAIL32_LITERAL : Pseudo<(outs), (ins cpaddr32:$target)> {
   // literal pool and is deliberately not part of the instruction size.
   let Size = 4;
 }
-let Predicates = [IsNanoPred], Uses = [R6] in
+let Predicates = [IsNanoPred], Uses = [R7] in
 def TAIL_NANO_REG : Pseudo<(outs), (ins GPR:$target),
                           [(RISCCTail GPR:$target)]> { let Size = 2; }
 }
@@ -681,11 +698,16 @@ let isTerminator = 1, isBarrier = 1 in
 def HALT : MCPseudo<(outs), (ins), "halt", 2>;
 
 // Code-generation pseudos.
-let Defs = [R0, R7], Uses = [R7], hasSideEffects = 1 in {
-def ADJCALLSTACKDOWN : Pseudo<(outs), (ins i16imm:$amt1, i16imm:$amt2),
+foreach Nano = [0, 1] in {
+defvar SP = !if(Nano, R6, R7);
+defvar Suffix = !if(Nano, "_NANO", "");
+let Defs = [R0, SP], Uses = [SP], hasSideEffects = 1,
+    Predicates = !if(Nano, [IsNanoPred], [NoNanoPred]) in {
+def "ADJCALLSTACKDOWN"#Suffix : Pseudo<(outs), (ins i16imm:$amt1, i16imm:$amt2),
   [(callseq_start timm:$amt1, timm:$amt2)]>;
-def ADJCALLSTACKUP : Pseudo<(outs), (ins i16imm:$amt1, i16imm:$amt2),
+def "ADJCALLSTACKUP"#Suffix : Pseudo<(outs), (ins i16imm:$amt1, i16imm:$amt2),
   [(callseq_end timm:$amt1, timm:$amt2)]>;
+}
 }
 // A small frame address expands to MOV and, when needed, ADDI.
 // Eligibility and expansion cost are checked by isReMaterializableImpl.

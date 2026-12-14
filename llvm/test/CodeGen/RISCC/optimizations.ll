@@ -1,7 +1,7 @@
 ; REQUIRES: riscc-registered-target
-; RUN: llc -mtriple=riscc-none-elf -mcpu=full -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=COMMON,FULL
-; RUN: llc -mtriple=riscc-none-elf -mcpu=min -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=COMMON,MIN
-; RUN: llc -mtriple=riscc-none-elf -mcpu=nano -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=COMMON,NANO
+; RUN: llc -mtriple=riscc-none-elf -mcpu=full -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=COMMON,FULL -DSP=r7
+; RUN: llc -mtriple=riscc-none-elf -mcpu=min -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=COMMON,MIN -DSP=r7
+; RUN: llc -mtriple=riscc-none-elf -mcpu=nano -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefixes=COMMON,NANO -DSP=r6
 
 target datalayout = "e-m:e-p:16:16-i8:8-i16:16-i32:16-i64:16-f32:16-f64:16-a:8:16-n8:16-S16"
 target triple = "riscc-none-elf"
@@ -11,21 +11,21 @@ declare void @use(ptr)
 define i16 @constant_5() {
 ; COMMON-LABEL: constant_5:
 ; COMMON:       ldi r1, 5
-; COMMON-NEXT:  {{ret s3|jalr r0, r6}}
+; COMMON-NEXT:  {{ret s3|jalr r0, r7}}
   ret i16 5
 }
 
 define i16 @constant_ff00() {
 ; COMMON-LABEL: constant_ff00:
 ; COMMON:       lui r1, 255
-; COMMON-NEXT:  {{ret s3|jalr r0, r6}}
+; COMMON-NEXT:  {{ret s3|jalr r0, r7}}
   ret i16 -256
 }
 
 define i16 @constant_1234() {
 ; COMMON-LABEL: constant_1234:
 ; COMMON:       ldi16 r1, 4660
-; COMMON-NEXT:  {{ret s3|jalr r0, r6}}
+; COMMON-NEXT:  {{ret s3|jalr r0, r7}}
   ret i16 4660
 }
 
@@ -228,10 +228,10 @@ define i16 @zero_or_select(i1 %condition, i16 %value) {
 
 define i16 @small_frame_word(i16 %value) {
 ; COMMON-LABEL: small_frame_word:
-; COMMON:       addi r7, -2
-; COMMON-NEXT:  st r1, [r7 + 0]
-; COMMON-NEXT:  ld r1, [r7 + 0]
-; COMMON-NEXT:  addi r7, 2
+; COMMON:       addi [[SP]], -2
+; COMMON-NEXT:  st r1, [[[SP]] + 0]
+; COMMON-NEXT:  ld r1, [[[SP]] + 0]
+; COMMON-NEXT:  addi [[SP]], 2
   %slot = alloca i16, align 2
   store volatile i16 %value, ptr %slot, align 2
   %result = load volatile i16, ptr %slot, align 2
@@ -241,7 +241,7 @@ define i16 @small_frame_word(i16 %value) {
 define void @small_large_frame() {
 ; COMMON-LABEL: small_large_frame:
 ; COMMON:       ldi r0, 20{{[0-9]}}
-; COMMON-NEXT:  sub r7, r7, r0
+; COMMON-NEXT:  sub [[SP]], [[SP]], r0
   %buffer = alloca [200 x i8], align 2
   call void @use(ptr %buffer)
   ret void

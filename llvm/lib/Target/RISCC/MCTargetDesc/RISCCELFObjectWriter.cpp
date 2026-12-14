@@ -62,6 +62,8 @@ public:
       return ELF::R_RISCC_CODE_LO8;
     case RISCC::fixup_code_hi8:
       return ELF::R_RISCC_CODE_HI8;
+    case RISCC::fixup_jalz8:
+      return ELF::R_RISCC_JALZ8;
     case RISCC::fixup_jall21:
       return ELF::R_RISCC_JALL21;
     case RISCC::fixup_pcrel8_word:

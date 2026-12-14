@@ -50,14 +50,14 @@ define i16 @hot_cold(i16 %x, i1 %take) nounwind {
 ; RC32: addi r7, 4
 ; RC32: jalr s0, r0
 ; NANO-LABEL: hot_cold:
-; NANO: addi r7, -2
+; NANO: addi r6, -2
 ; NANO: beqz [[NANO_COLD:.LBB[0-9_]+]]
-; NANO: addi r7, 2
-; NANO: jalr r0, r6
+; NANO: addi r6, 2
+; NANO: jalr r0, r7
 ; NANO: [[NANO_COLD]]:
-; NANO: st r6, [r7 + 0]
+; NANO: st r7, [r6 + 0]
 ; NANO: ldi16 r0, callee
-; NANO: jalr r6, r0
+; NANO: jalr r7, r0
 ; DISABLED-LABEL: hot_cold:
 ; DISABLED: addi r7, -2
 ; DISABLED: mfs r0, s3

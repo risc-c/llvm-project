@@ -66,9 +66,10 @@ define i16 @four_slot_call(i16 %a, i16 %b, i16 %c, i16 %d) {
 ; MIN-NEXT:  jalr s3, r0
 ; MIN:       jalr s0, r0
 ; NANO-LABEL: four_slot_call:
-; NANO:       st {{r[0-7]}}, [r{{[0-7]}} + 0]
+; NANO:       st r7, [r6 + 2]
+; NANO:       st {{r[0-57]}}, [r6 + 0]
 ; NANO:       ldi16 r0, four_args
-; NANO-NEXT:  jalr r6, r0
+; NANO-NEXT:  jalr r7, r0
 ; NANO:       jalr r0, r0
   %v = call i16 @four_args(i16 %a, i16 %b, i16 %c, i16 %d)
   ret i16 %v

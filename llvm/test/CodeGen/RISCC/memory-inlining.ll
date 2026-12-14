@@ -72,7 +72,7 @@ define void @copy_constant16(ptr %dst) {
 ; NANO-NEXT:  st [[CNANO]], [r1 + 0]
 ; NANO-NOT:   ldb
 ; NANO-NOT:   stb
-; NANO:       jalr r0, r6
+; NANO:       jalr r0, r7
   %src = getelementptr inbounds [16 x i8], ptr @constant_bytes, i32 0, i32 0
   call void @llvm.memcpy.p0.p0.i32(ptr align 4 %dst, ptr align 1 %src, i32 16, i1 false)
   ret void
@@ -89,7 +89,7 @@ define void @copy64(ptr %dst, ptr %src) {
 ; NANO-LABEL: copy64:
 ; NANO:       ldi r3, 64
 ; NANO:       ldi16 r0, memcpy
-; NANO:       jalr r6, r0
+; NANO:       jalr r7, r0
   call void @llvm.memcpy.p0.p0.i32(ptr align 4 %dst, ptr align 4 %src, i32 64, i1 false)
   ret void
 }
@@ -103,7 +103,7 @@ define void @set64(ptr %dst) {
 ; NANO-LABEL: set64:
 ; NANO:       ldi r3, 64
 ; NANO:       ldi16 r0, memset
-; NANO:       jalr r6, r0
+; NANO:       jalr r7, r0
   call void @llvm.memset.p0.i32(ptr align 4 %dst, i8 90, i32 64, i1 false)
   ret void
 }
@@ -183,7 +183,7 @@ define void @copy18_aligned(ptr %dst, ptr %src) {
 ; NANO-LABEL: copy18_aligned:
 ; NANO:       ldi r3, 18
 ; NANO:       ldi16 r0, memcpy
-; NANO:       jalr r6, r0
+; NANO:       jalr r7, r0
   call void @llvm.memcpy.p0.p0.i32(ptr align 2 %dst, ptr align 2 %src, i32 18, i1 false)
   ret void
 }
@@ -197,7 +197,7 @@ define void @set18_aligned(ptr %dst) {
 ; NANO-LABEL: set18_aligned:
 ; NANO:       ldi r3, 18
 ; NANO:       ldi16 r0, memset
-; NANO:       jalr r6, r0
+; NANO:       jalr r7, r0
   call void @llvm.memset.p0.i32(ptr align 2 %dst, i8 90, i32 18, i1 false)
   ret void
 }

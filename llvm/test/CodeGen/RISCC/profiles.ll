@@ -11,8 +11,8 @@ declare i16 @callee(i16)
 define i16 @multiply(i16 %a, i16 %b) {
 ; NANO-LABEL: multiply:
 ; NANO:       ldi16 r0, __mulhi3
-; NANO-NEXT:  jalr r6, r0
-; NANO:       jalr r0, r{{[0-6]}}
+; NANO-NEXT:  jalr r7, r0
+; NANO:       jalr r0, r{{[0-57]}}
 ; MIN-LABEL: multiply:
 ; MIN:       ldi16 r0, __mulhi3
 ; MIN-NEXT:  jalr s3, r0
@@ -28,7 +28,7 @@ define i16 @shift_left_five(i16 %value) {
 ; NANO-LABEL: shift_left_five:
 ; NANO:       add
 ; NANO-NOT:   slli
-; NANO:       jalr r0, r6
+; NANO:       jalr r0, r7
 ; MIN-LABEL: shift_left_five:
 ; MIN:       add
 ; MIN-NOT:   slli
@@ -42,7 +42,7 @@ define i16 @shift_right_five(i16 %value) {
 ; NANO-LABEL: shift_right_five:
 ; NANO:       srli {{.*}}, 1
 ; NANO-NOT:   srli {{.*}}, 5
-; NANO:       jalr r0, r6
+; NANO:       jalr r0, r7
 ; MIN-LABEL: shift_right_five:
 ; MIN:       srli {{.*}}, 1
 ; MIN-NOT:   srli {{.*}}, 5
@@ -55,7 +55,7 @@ define i16 @shift_right_five(i16 %value) {
 define i16 @shift_left_eleven_size(i16 %value) minsize {
 ; SMALL-LABEL: shift_left_eleven_size:
 ; NANO:        ldi16 r0, __riscc_shlhi11
-; NANO-NEXT:   jalr r6, r0
+; NANO-NEXT:   jalr r7, r0
 ; MIN:         ldi16 r0, __riscc_shlhi11
 ; MIN-NEXT:    jalr s3, r0
 ; SYS:         jall s3, __riscc_shlhi11
@@ -69,7 +69,7 @@ define i16 @shift_left_eleven_size(i16 %value) minsize {
 define i16 @shift_right_twelve_size(i16 %value) minsize {
 ; SMALL-LABEL: shift_right_twelve_size:
 ; NANO:        ldi16 r0, __riscc_lshrhi12
-; NANO-NEXT:   jalr r6, r0
+; NANO-NEXT:   jalr r7, r0
 ; MIN:         ldi16 r0, __riscc_lshrhi12
 ; MIN-NEXT:    jalr s3, r0
 ; SYS:         jall s3, __riscc_lshrhi12
@@ -83,7 +83,7 @@ define i16 @shift_right_twelve_size(i16 %value) minsize {
 define i16 @shift_arithmetic_fifteen_size(i16 %value) minsize {
 ; SMALL-LABEL: shift_arithmetic_fifteen_size:
 ; NANO:        ldi16 r0, __riscc_ashrhi15
-; NANO-NEXT:   jalr r6, r0
+; NANO-NEXT:   jalr r7, r0
 ; MIN:         ldi [[ZERO:r[0-7]]], 0
 ; MIN-NEXT:    slt r1, r1, [[ZERO]]
 ; MIN-NEXT:    sub r1, [[ZERO]], r1
@@ -101,7 +101,7 @@ define i16 @shift_right_eight_size(i16 %value) minsize {
 ; SMALL-LABEL:   shift_right_eight_size:
 ; SMALL-NOT:     __riscc_lshrhi
 ; SMALL-COUNT-8: srli {{.*}}, 1
-; SMALL:         {{ret s3|jalr r0, r6}}
+; SMALL:         {{ret s3|jalr r0, r7}}
 ; WIDE-LABEL:    shift_right_eight_size:
 ; WIDE:          srli {{.*}}, 8
   %result = lshr i16 %value, 8
@@ -112,7 +112,7 @@ define i16 @shift_right_ten_size(i16 %value) minsize {
 ; SMALL-LABEL:    shift_right_ten_size:
 ; SMALL-NOT:      __riscc_lshrhi
 ; SMALL-COUNT-10: srli {{.*}}, 1
-; SMALL:          {{ret s3|jalr r0, r6}}
+; SMALL:          {{ret s3|jalr r0, r7}}
 ; WIDE-LABEL:     shift_right_ten_size:
 ; WIDE:           srli [[HALF:r[0-7]]], {{r[0-7]}}, 8
 ; WIDE-NEXT:      srli {{r[0-7]}}, [[HALF]], 2
@@ -124,7 +124,7 @@ define i16 @shift_right_fifteen_fast(i16 %value) {
 ; NANO-LABEL:     shift_right_fifteen_fast:
 ; NANO:           ldi16 [[LIMIT:r[0-7]]], 32767
 ; NANO-NEXT:      sltu r1, [[LIMIT]], r1
-; NANO:           jalr r0, r6
+; NANO:           jalr r0, r7
 ; SIGNBIT-LABEL:  shift_right_fifteen_fast:
 ; SIGNBIT:        ldi [[ZERO:r[0-7]]], 0
 ; SIGNBIT-NEXT:   slt r1, r1, [[ZERO]]
@@ -157,8 +157,8 @@ define i16 @shift_variables_size(i16 %value, i16 %amount) minsize {
 define i16 @direct_call(i16 %value) {
 ; NANO-LABEL: direct_call:
 ; NANO:       ldi16 r0, callee
-; NANO-NEXT:  jalr r6, r0
-; NANO:       jalr r0, r{{[0-6]}}
+; NANO-NEXT:  jalr r7, r0
+; NANO:       jalr r0, r{{[0-57]}}
 ; MIN-LABEL: direct_call:
 ; MIN:       ldi16 r0, callee
 ; MIN-NEXT:  jalr s3, r0

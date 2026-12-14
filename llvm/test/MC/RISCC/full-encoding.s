@@ -48,7 +48,7 @@ ldx r0, [r1 + r2]
 ldb r1, [r2]
 # ENC: ldb	r1, [r2]{{ *}}; encoding: [0x50,0xca]
 ldbs r2, [r3]
-# ENC: ldbs	r2, [r3]{{ *}}; encoding: [0x70,0xd3]
+# ENC: ldbs	r2, [r3]{{ *}}; encoding: [0x51,0xd3]
 stb r3, [r4]
 # ENC: stb	r3, [r4]{{ *}}; encoding: [0x58,0xdc]
 srli r4, r5, 1

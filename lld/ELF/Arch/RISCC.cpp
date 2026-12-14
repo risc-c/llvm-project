@@ -183,11 +183,9 @@ uint32_t RISCC::calcEFlags() const {
                      << utohexstr(unknown);
 
     uint32_t abi = flags & EF_RISCC_ABI_MASK;
-    bool nano = (flags & EF_RISCC_PROFILE_MASK) == EF_RISCC_PROFILE_NANO;
-    if (abi != (nano ? EF_RISCC_ABI_V0 : EF_RISCC_ABI_V1))
+    if (abi != EF_RISCC_ABI_V1)
       ErrAlways(ctx) << file << ": unsupported RISC-C ABI flags 0x"
-                     << utohexstr(abi) << " (expected ABI v" << (nano ? 0 : 1)
-                     << ")";
+                     << utohexstr(abi) << " (expected ABI v1)";
 
     uint32_t config = flags & EF_RISCC_CONFIG_MASK;
     if ((config & EF_RISCC_RC32X) && !(config & EF_RISCC_RC32))
@@ -229,7 +227,7 @@ uint32_t RISCC::calcEFlags() const {
     ErrAlways(ctx) << "cannot link incompatible RISC-C Nano and mainline "
                       "profiles";
   if (sawNano)
-    return EF_RISCC_ABI_V0 | EF_RISCC_PROFILE_NANO;
+    return EF_RISCC_ABI_V1 | EF_RISCC_PROFILE_NANO;
 
   constexpr uint32_t profiles[] = {EF_RISCC_PROFILE_MIN, EF_RISCC_PROFILE_MIN,
                                    EF_RISCC_PROFILE_SYS, EF_RISCC_PROFILE_FULL};
@@ -250,6 +248,7 @@ RelExpr RISCC::getRelExpr(RelType type, const Symbol &s,
   case R_RISCC_CODE_LO8:
   case R_RISCC_CODE_HI8:
   case R_RISCC_JALL21:
+  case R_RISCC_JALZ8:
   case R_RISCC_CALL_TARGET:
     return R_ABS;
   case R_RISCC_TPOFF_LO8:
@@ -1415,6 +1414,11 @@ void RISCC::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
   case R_RISCC_CODE_HI8:
     if (checkCodeAddress(loc, rel, val))
       *loc = (val >> 8) & 0xff;
+    break;
+  case R_RISCC_JALZ8:
+    checkAlignment(ctx, loc, val, 2, rel);
+    checkUInt(ctx, loc, val, 9, rel);
+    *loc = (val & 0xfe) | (val >> 8);
     break;
   case R_RISCC_JALL21: {
     checkAlignment(ctx, loc, val, 2, rel);

@@ -1,7 +1,7 @@
 # REQUIRES: riscc-registered-target
 # RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs %s -o - | FileCheck %s \
 # RUN:   --check-prefixes=CHECK,FULL
-# RUN: sed 's/RETS implicit \$s3/RET_NANO \$r6/g; s/\$s3/\$r6/g' %s | llc -x mir -mtriple=riscc -mcpu=nano \
+# RUN: sed 's/RETS implicit \$s3/RET_NANO \$r7/g; s/\$s3/\$r7/g' %s | llc -x mir -mtriple=riscc -mcpu=nano \
 # RUN:   -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefixes=CHECK,NANO
 
 # Native RC16 constants use LDI16, not the RC32 literal-load instruction.

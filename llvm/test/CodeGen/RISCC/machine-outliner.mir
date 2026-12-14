@@ -14,7 +14,7 @@
 # RUN:   -enable-machine-outliner=always -start-before=machine-outliner -filetype=obj -o %t.rc32.o
 # RUN: llc -mtriple=riscc-none-elf -mcpu=full -enable-ipra -enable-machine-outliner=always -run-pass=machine-outliner \
 # RUN:   -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=DISABLED
-# RUN: sed 's/RETS implicit \$s3/RET_NANO \$r6/g; s/\$s3/\$r6/g' %s | llc -x mir -mtriple=riscc-none-elf -mcpu=nano \
+# RUN: sed 's/RETS implicit \$s3/RET_NANO \$r7/g; s/\$s3/\$r7/g' %s | llc -x mir -mtriple=riscc-none-elf -mcpu=nano \
 # RUN:   -enable-machine-outliner=always -run-pass=machine-outliner -verify-machineinstrs -o - | FileCheck %s \
 # RUN:   --check-prefix=DISABLED
 

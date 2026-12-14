@@ -25,7 +25,7 @@ define signext i8 @signed_input(i8 signext %start, i16 %count) optsize {
 ; ON-NOT: andi
 ; ON: srai
 ; ON-NOT: andi
-; ON: {{ret s3|jalr r0, r6}}
+; ON: {{ret s3|jalr r0, r7}}
 ; OFF-LABEL: signed_input:
 ; OFF: andi {{r[0-6]}}, 255
 ; OFF: srai
@@ -63,7 +63,7 @@ exit:
 define zeroext i8 @extended_input(i8 zeroext %start, i16 %count) optsize {
 ; ON-LABEL: extended_input:
 ; ON-NOT: andi
-; ON: {{ret s3|jalr r0, r6}}
+; ON: {{ret s3|jalr r0, r7}}
 ; OFF-LABEL: extended_input:
 ; OFF: andi {{r[0-6]}}, 255
 entry:

@@ -83,18 +83,20 @@ bool RISCCFrameLowering::canUseAsEpilogue(const MachineBasicBlock &MBB) const {
 }
 
 static void adjustSP(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
-                     const DebugLoc &DL, const RISCCInstrInfo &TII,
-                     int64_t Amount, MachineInstr::MIFlag Flag, bool IsRC32,
+                     const DebugLoc &DL, const RISCCSubtarget &STI,
+                     int64_t Amount, MachineInstr::MIFlag Flag,
                      Register Scratch = RISCC::R0) {
   if (!Amount)
     return;
+  const auto &TII = *STI.getInstrInfo();
+  MCRegister SP = STI.getStackPointer();
   // RC32 can use up to three ADDIs before a literal becomes worthwhile;
   // RC16 can materialize the adjustment without a pool. Share the emission.
-  if (isInt<8>(Amount) || (IsRC32 && Amount >= -384 && Amount <= 381)) {
+  if (isInt<8>(Amount) || (STI.isRC32() && Amount >= -384 && Amount <= 381)) {
     while (Amount) {
       int64_t Step = std::clamp<int64_t>(Amount, -128, 127);
-      BuildMI(MBB, I, DL, TII.get(TII.getNativeOpcode(RISCC::ADDI)), RISCC::R7)
-          .addReg(RISCC::R7)
+      BuildMI(MBB, I, DL, TII.get(TII.getNativeOpcode(RISCC::ADDI)), SP)
+          .addReg(SP)
           .addImm(Step)
           .setMIFlag(Flag);
       Amount -= Step;
@@ -103,8 +105,8 @@ static void adjustSP(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
   }
   TII.materializeImmediate(MBB, I, DL, Scratch, std::abs(Amount), Flag);
   unsigned Opcode = TII.getNativeOpcode(Amount < 0 ? RISCC::SUB : RISCC::ADD);
-  BuildMI(MBB, I, DL, TII.get(Opcode), RISCC::R7)
-      .addReg(RISCC::R7)
+  BuildMI(MBB, I, DL, TII.get(Opcode), SP)
+      .addReg(SP)
       .addReg(Scratch)
       .setMIFlag(Flag);
 }
@@ -117,8 +119,7 @@ void RISCCFrameLowering::emitPrologue(MachineFunction &MF,
   uint64_t Size = MF.getFrameInfo().getStackSize();
   if (!STI.isRC32() && Size > 0xffff)
     report_fatal_error("RISC-C stack frame exceeds the 16-bit address space");
-  adjustSP(MBB, I, DL, TII, -int64_t(Size), MachineInstr::FrameSetup,
-           STI.isRC32());
+  adjustSP(MBB, I, DL, STI, -int64_t(Size), MachineInstr::FrameSetup);
 
   const auto &FuncInfo = *MF.getInfo<RISCCMachineFunctionInfo>();
   int FI = FuncInfo.getLRSpillFI();
@@ -216,10 +217,10 @@ void RISCCFrameLowering::emitEpilogue(MachineFunction &MF,
   Register Scratch = STI.isNano() && I != MBB.end() &&
                              I->getOpcode() == RISCC::RET_NANO &&
                              I->getOperand(0).getReg() == RISCC::R0
-                         ? RISCC::R6
+                         ? RISCC::R7
                          : RISCC::R0;
-  adjustSP(MBB, I, DL, TII, MF.getFrameInfo().getStackSize(),
-           MachineInstr::FrameDestroy, STI.isRC32(), Scratch);
+  adjustSP(MBB, I, DL, STI, MF.getFrameInfo().getStackSize(),
+           MachineInstr::FrameDestroy, Scratch);
   // An immediate stack adjustment can hide the return-address load latency.
   // Large adjustments use r0 as scratch, so keep the link restored first.
   if (RestoreLink) {

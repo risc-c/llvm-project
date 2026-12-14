@@ -262,7 +262,7 @@ public:
       break;
     case RISCC::CALL_NANO_REG:
     case RISCC::CALL_NANO:
-      Link = RISCC::R6;
+      Link = RISCC::R7;
       TransferOpcode = RISCC::JALR_NANO;
       break;
     case RISCC::TAIL_NANO_REG:

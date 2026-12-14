@@ -4,7 +4,7 @@
 # RUN: sed 's/LDI16 32768/LDPC %const.0 :: (load (s32) from constant-pool)/' %s | llc -x mir -mtriple=riscc \
 # RUN:   -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s \
 # RUN:   --check-prefix=RC32
-# RUN: sed -e 's/RETS implicit \$s3/RET_NANO $r6/g' -e 's/\$s3/\$r6/g' %s | llc -x mir -mtriple=riscc -mcpu=nano \
+# RUN: sed -e 's/RETS implicit \$s3/RET_NANO $r7/g' -e 's/\$s3/\$r7/g' %s | llc -x mir -mtriple=riscc -mcpu=nano \
 # RUN:   -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=RC16
 #
 # Bit 15 is the sign bit only on RC16. RC32 literal-pool values are interpreted

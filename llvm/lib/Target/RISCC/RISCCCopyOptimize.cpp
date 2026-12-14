@@ -122,7 +122,8 @@ public:
         continue;
       if (!STI.getGPRClass()->contains(MO.getReg()) || MO.isImplicit() ||
           MO.isUndef() || MO.getSubReg() || MO.isEarlyClobber() ||
-          MO.isInternalRead() || (MO.isDef() && MO.getReg() == RISCC::R7))
+          MO.isInternalRead() ||
+          (MO.isDef() && MO.getReg() == STI.getStackPointer()))
         return false;
     }
     return true;
@@ -138,7 +139,7 @@ public:
       return false;
     Register Dst = Copy.getOperand(0).getReg();
     Register Tmp = Copy.getOperand(1).getReg();
-    if (Dst == Tmp || Tmp == RISCC::R7)
+    if (Dst == Tmp || Tmp == STI.getStackPointer())
       return false;
 
     MachineBasicBlock &MBB = *Copy.getParent();

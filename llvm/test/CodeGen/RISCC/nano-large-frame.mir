@@ -2,13 +2,13 @@
 # RUN: llc -mtriple=riscc-none-elf -mcpu=nano -run-pass=prolog-epilog %s -o - | FileCheck %s
 
 # A Nano return may keep the incoming link in r0. r0 is not an argument
-# register, so large-frame setup may use it directly; teardown uses r6 to
+# register, so large-frame setup may use it directly; teardown uses r7 to
 # preserve the return target.
 # CHECK-LABEL: name: return_link_in_r0
 # CHECK:       $r0 = frame-setup LDI16 300
-# CHECK-NEXT:  $r7 = frame-setup SUB $r7, $r0
-# CHECK:       $r6 = frame-destroy LDI16 300
-# CHECK-NEXT:  $r7 = frame-destroy ADD $r7, $r6
+# CHECK-NEXT:  $r6 = frame-setup SUB $r6, $r0
+# CHECK:       $r7 = frame-destroy LDI16 300
+# CHECK-NEXT:  $r6 = frame-destroy ADD $r6, $r7
 # CHECK-NEXT:  RET_NANO killed $r0
 
 --- |

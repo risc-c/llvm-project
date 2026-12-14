@@ -298,6 +298,13 @@ bool RISCCAsmParser::matchAndEmitInstruction(SMLoc Loc, unsigned &,
   unsigned Result =
       MatchInstructionImpl(Operands, Inst, ErrorInfo, MatchingInlineAsm);
   if (Result == Match_Success) {
+    if (Inst.getOpcode() == RISCC::JALZ ||
+        Inst.getOpcode() == RISCC::JALZ_NANO) {
+      const MCOperand &Target = Inst.getOperand(0);
+      if (Target.isImm() && !RISCC::isJALZTarget(Target.getImm()))
+        return Error(Operands[1]->getStartLoc(),
+                     "JALZ target must be an even byte address in 0..510");
+    }
     if (Inst.getOpcode() == RISCC::LD || Inst.getOpcode() == RISCC::ST ||
         Inst.getOpcode() == RISCC::LD_NANO ||
         Inst.getOpcode() == RISCC::ST_NANO) {

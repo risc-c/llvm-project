@@ -125,6 +125,7 @@ static bool enableLocalCopies(const MachineFunction &MF) {
 // than on every loop trip. No memory operation moves or changes its address.
 static bool coalesceLoopBranchCopyPaths(MachineFunction &MF) {
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const MCRegister SP = STI.getStackPointer();
   const auto &TII = *STI.getInstrInfo();
   const auto &TRI = *STI.getRegisterInfo();
   const unsigned MoveOp = TII.getNativeOpcode(RISCC::MOV);
@@ -158,7 +159,7 @@ static bool coalesceLoopBranchCopyPaths(MachineFunction &MF) {
         IsBarrier(*Copy))
       continue;
     Register Src = Copy->getOperand(1).getReg();
-    if (Src == RISCC::R0 || Src == RISCC::R7 ||
+    if (Src == RISCC::R0 || Src == SP ||
         !STI.getGPRClass()->contains(Src) || MBB.isLiveIn(Src))
       continue;
     MachineBasicBlock *Body = nullptr;
@@ -224,7 +225,7 @@ static bool coalesceLoopBranchCopyPaths(MachineFunction &MF) {
           MI.getOperand(1).getSubReg() || IsBarrier(MI))
         continue;
       Register R = MI.getOperand(0).getReg();
-      if (R != Src && R != RISCC::R0 && R != RISCC::R7 &&
+      if (R != Src && R != RISCC::R0 && R != SP &&
           STI.getGPRClass()->contains(R) && !Body->isLiveIn(R)) {
         Handoff = &MI;
         Dst = R;
@@ -304,6 +305,7 @@ static bool coalesceLoopBranchCopyPaths(MachineFunction &MF) {
 // introduce a new callee-saved clobber after prologue insertion.
 static bool keepLoopBranchValueInR0(MachineFunction &MF) {
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const MCRegister SP = STI.getStackPointer();
   const auto &TII = *STI.getInstrInfo();
   const auto &TRI = *STI.getRegisterInfo();
   const unsigned MoveOp = TII.getNativeOpcode(RISCC::MOV);
@@ -340,7 +342,7 @@ static bool keepLoopBranchValueInR0(MachineFunction &MF) {
         Copy->getOperand(1).isUndef() || Copy->getOperand(1).getSubReg())
       continue;
     Register Carrier = Copy->getOperand(1).getReg();
-    if (!Carrier.isPhysical() || Carrier == RISCC::R0 || Carrier == RISCC::R7 ||
+    if (!Carrier.isPhysical() || Carrier == RISCC::R0 || Carrier == SP ||
         !STI.getGPRClass()->contains(Carrier) || !Loop.isLiveIn(Carrier) ||
         Exit->isLiveIn(Carrier))
       continue;
@@ -1267,6 +1269,7 @@ static bool isPhysicalValueBarrier(const MachineInstr &MI) {
 // adjustment undone after an unrelated spill does not need either ADDI.
 static bool foldPhysicalImmediateChains(MachineFunction &MF) {
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const MCRegister SP = STI.getStackPointer();
   const auto &TII = *STI.getInstrInfo();
   const auto &TRI = *STI.getRegisterInfo();
   const unsigned AddOp = TII.getNativeOpcode(RISCC::ADDI);
@@ -1280,7 +1283,7 @@ static bool foldPhysicalImmediateChains(MachineFunction &MF) {
           !isInt<8>(Add.getOperand(2).getImm()))
         continue;
       Register Dst = Add.getOperand(0).getReg();
-      if (Dst == RISCC::R7 || Dst != Add.getOperand(1).getReg())
+      if (Dst == SP || Dst != Add.getOperand(1).getReg())
         continue;
       unsigned Scanned = 0;
       for (auto J = Add.getIterator(); J != MBB.begin() && Scanned++ != 16;) {
@@ -1328,6 +1331,7 @@ static bool isInvariantImmediate(unsigned Op) {
 static bool hoistInvariantCopies(MachineFunction &MF,
                                  ArrayRef<MachineBasicBlock *> Headers = {}) {
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const MCRegister SP = STI.getStackPointer();
   const auto &TII = *STI.getInstrInfo();
   const auto &TRI = *STI.getRegisterInfo();
   unsigned MoveOp = TII.getNativeOpcode(RISCC::MOV);
@@ -1359,7 +1363,7 @@ static bool hoistInvariantCopies(MachineFunction &MF,
         continue;
       Register Dst = Copy.getOperand(0).getReg();
       Register Src = Copy.getOperand(1).getReg();
-      if (Dst == RISCC::R7 || Dst == Src || !STI.getGPRClass()->contains(Dst) ||
+      if (Dst == SP || Dst == Src || !STI.getGPRClass()->contains(Dst) ||
           !STI.getGPRClass()->contains(Src))
         continue;
       MachineInstr *Op = nullptr;
@@ -1513,6 +1517,7 @@ static bool foldConstantBranch(MachineBasicBlock &MBB, uint32_t Value,
 
 static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const MCRegister SP = STI.getStackPointer();
   const auto &TII = *STI.getInstrInfo();
   const auto &TRI = *STI.getRegisterInfo();
   using State = SmallVector<PhysicalValue, 17>;
@@ -1561,7 +1566,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
     // the unchanged source of CMPI and copies kept in spill-cache registers.
     // Do not turn stack-pointer updates into redundant-value candidates.
     for (unsigned Reg = 1; Reg != Edge.size(); ++Reg)
-      if (Reg != RISCC::R7 && IsStorageReg(Reg) && Edge[Reg].Base == Zero.Base)
+      if (Reg != SP && IsStorageReg(Reg) && Edge[Reg].Base == Zero.Base)
         Edge[Reg] = {0, (Edge[Reg].Offset - Zero.Offset) & Mask};
     return Edge;
   };
@@ -1581,7 +1586,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
       });
       if (!Known && MBB != &MF.front() && !STI.isNano()) {
         for (MCPhysReg R : *STI.getGPRClass()) {
-          if (R == RISCC::R7 || !MBB->isLiveIn(R))
+          if (R == SP || !MBB->isLiveIn(R))
             continue;
           std::optional<uint32_t> Common;
           auto Matches = [&](MachineBasicBlock *Pred) {
@@ -1677,7 +1682,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
         StackValues.clear();
         continue;
       }
-      if (MI.mayStore() || MI.modifiesRegister(RISCC::R7, &TRI) ||
+      if (MI.mayStore() || MI.modifiesRegister(SP, &TRI) ||
           (MI.mayLoad() && MI.hasOrderedMemoryRef()))
         StackValues.clear();
       SawTerminator |= MI.isTerminator();
@@ -1693,7 +1698,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
           !MI.getOperand(1).isUndef() && !isPhysicalValueBarrier(MI)) {
         Register D = MI.getOperand(0).getReg();
         Register S = MI.getOperand(1).getReg();
-        if (D != RISCC::R7 && Values[D].Base == Values[S].Base) {
+        if (D != SP && Values[D].Base == Values[S].Base) {
           unsigned Scanned = 0;
           MachineInstr *Add = nullptr;
           for (auto J = I; J != MBB->end() && Scanned++ != 16; ++J) {
@@ -1774,9 +1779,9 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
         IsLiteral = true;
       } else if (EnableStackValues && Op == TII.getNativeOpcode(RISCC::LD) &&
                  MI.getNumOperands() == 3 &&
-                 MI.getOperand(0).getReg() != RISCC::R7 &&
+                 MI.getOperand(0).getReg() != SP &&
                  MI.getOperand(1).isReg() && !MI.getOperand(1).isUndef() &&
-                 MI.getOperand(1).getReg() == RISCC::R7 &&
+                 MI.getOperand(1).getReg() == SP &&
                  MI.getOperand(2).isImm() && MI.hasOneMemOperand() &&
                  !MI.hasOrderedMemoryRef() &&
                  isa_and_nonnull<FixedStackPseudoSourceValue>(
@@ -1787,7 +1792,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
         Result = Prior == StackValues.end() ? Fresh() : Prior->second;
         if (Prior != StackValues.end())
           for (MCPhysReg Reg : *STI.getGPRClass()) {
-            if (Reg == RISCC::R7 || !(Values[Reg] == *Result))
+            if (Reg == SP || !(Values[Reg] == *Result))
               continue;
             MI.setDesc(STI.getInstrInfo()->get(MoveOp));
             MI.getOperand(1).setReg(Reg);
@@ -1802,7 +1807,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
       // Unsigned A < B iff A < (A - B) modulo XLEN. When the difference
       // survives a high-word equality test, avoid reloading B for the borrow.
       // The comparison must overwrite the reload, not leave B live afterwards.
-      if (Op == RISCC::MFS && Result && Dst != RISCC::R7 && !MI.isBundled() &&
+      if (Op == RISCC::MFS && Result && Dst != SP && !MI.isBundled() &&
           !MI.getPreInstrSymbol() && !MI.getPostInstrSymbol() &&
           !MI.peekDebugInstrNum() && !Values[Dst].Offset && I != MBB->end() &&
           !I->isBundled() && I->getOpcode() == BorrowOp &&
@@ -1820,14 +1825,14 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
       }
       // Do not erase stack-pointer updates, even an apparent identity: their
       // position can matter to unwind/debug information.
-      if (Result && Dst != RISCC::R7 && Values[Dst] == *Result) {
+      if (Result && Dst != SP && Values[Dst] == *Result) {
         MI.eraseFromParent();
         Changed = true;
         continue;
       }
-      if (IsLiteral && Dst != RISCC::R7)
+      if (IsLiteral && Dst != SP)
         for (MCPhysReg Reg : *STI.getGPRClass()) {
-          if (Reg == RISCC::R7 || !(Values[Reg] == *Result))
+          if (Reg == SP || !(Values[Reg] == *Result))
             continue;
           MI.setDesc(STI.getInstrInfo()->get(MoveOp));
           MI.getOperand(1).ChangeToRegister(Reg, false);
@@ -1842,10 +1847,10 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
       // Pool users can then disappear even when the constant was originally
       // shared at several sites. The same relation also handles RC16 LDI16.
       if (EnableAffineLiterals && MF.getFunction().hasOptSize() && IsLiteral &&
-          Dst != RISCC::R7 && MI.getOpcode() == Op && !MI.isBundled()) {
+          Dst != SP && MI.getOpcode() == Op && !MI.isBundled()) {
         bool Replaced = false;
         for (MCPhysReg Reg : *STI.getGPRClass()) {
-          if (Reg == RISCC::R7 ||
+          if (Reg == SP ||
               (Reg != Dst && (Dst != RISCC::R0 || STI.isNano())) ||
               Values[Reg].Base != Result->Base)
             continue;
@@ -1882,7 +1887,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
       // into an ALU instruction. This never introduces a new instruction.
       if (Op == RISCC::MFS && Result)
         for (MCPhysReg Reg : *STI.getGPRClass()) {
-          if (Reg == RISCC::R7 || !(Values[Reg] == *Result))
+          if (Reg == SP || !(Values[Reg] == *Result))
             continue;
           MI.setDesc(STI.getInstrInfo()->get(MoveOp));
           MI.getOperand(1).setReg(Reg);
@@ -1918,7 +1923,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
         LivePhysRegs Live;
         computeLiveIns(Live, MBB);
         for (MCPhysReg Reg : Live)
-          if (IsStorageReg(Reg) && Reg != RISCC::R7 && !MBB.isLiveIn(Reg)) {
+          if (IsStorageReg(Reg) && Reg != SP && !MBB.isLiveIn(Reg)) {
             MBB.addLiveIn(Reg);
             Added = true;
           }
@@ -1940,6 +1945,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
 // than a literal load, even when their combined encoding is smaller.
 static bool synthesizeUnsharedConstants(MachineFunction &MF) {
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const MCRegister SP = STI.getStackPointer();
   if (!STI.isRC32() || !MF.getFunction().hasOptSize())
     return false;
   const auto &TII = *STI.getInstrInfo();
@@ -1958,7 +1964,7 @@ static bool synthesizeUnsharedConstants(MachineFunction &MF) {
           MI.hasOrderedMemoryRef() || MI.isBundled() ||
           MI.getFlag(MachineInstr::FrameSetup) ||
           MI.getFlag(MachineInstr::FrameDestroy) ||
-          MI.getOperand(0).getReg() == RISCC::R7)
+          MI.getOperand(0).getReg() == SP)
         continue;
       unsigned CPI = MI.getOperand(1).getIndex();
       const auto &Entry = MF.getConstantPool()->getConstants()[CPI];
@@ -2249,6 +2255,7 @@ static bool foldReturnTransfers(MachineFunction &MF) {
 // form an intermediate address, split its next update around the load.
 static bool splitPointerUpdates(MachineFunction &MF) {
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const MCRegister SP = STI.getStackPointer();
   const auto &TII = *STI.getInstrInfo();
   const auto &TRI = *STI.getRegisterInfo();
   const unsigned Mov = TII.getNativeOpcode(RISCC::MOV);
@@ -2266,7 +2273,7 @@ static bool splitPointerUpdates(MachineFunction &MF) {
         continue;
       Register Base = Copy.getOperand(1).getReg();
       Register Tmp = Copy.getOperand(0).getReg();
-      if (Base == Tmp || Base == RISCC::R7 || Tmp == RISCC::R7)
+      if (Base == Tmp || Base == SP || Tmp == SP)
         continue;
       MachineInstr *Offset = nullptr, *Load = nullptr;
       unsigned Budget = 32;
@@ -2330,6 +2337,7 @@ static bool foldLoadHandoffs(MachineFunction &MF) {
           MachineFunctionProperties::Property::TracksLiveness))
     return false;
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const MCRegister SP = STI.getStackPointer();
   const auto &TII = *STI.getInstrInfo();
   const auto &TRI = *STI.getRegisterInfo();
   const unsigned LD = TII.getNativeOpcode(RISCC::LD);
@@ -2353,7 +2361,7 @@ static bool foldLoadHandoffs(MachineFunction &MF) {
     Register T = Copy->getOperand(1).getReg();
     Register S = Save->getOperand(0).getReg();
     if (Save->getOperand(1).getReg() != D || D == T || D == S || S == T ||
-        D == RISCC::R7 || S == RISCC::R7 || T == RISCC::R7 || Live.contains(T))
+        D == SP || S == SP || T == SP || Live.contains(T))
       return false;
     for (auto J = Save; J != MBB.begin();) {
       if (!Plain(*--J, LD, 3))
@@ -2460,6 +2468,7 @@ static bool rotateLoopCopies(MachineFunction &MF) {
           MachineFunctionProperties::Property::TracksLiveness))
     return false;
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const MCRegister SP = STI.getStackPointer();
   const auto &TII = *STI.getInstrInfo();
   const unsigned Mov = TII.getNativeOpcode(RISCC::MOV);
   bool Changed = false;
@@ -2476,8 +2485,8 @@ static bool rotateLoopCopies(MachineFunction &MF) {
         continue;
       T = MI.getOperand(0).getReg();
       P = MI.getOperand(1).getReg();
-      if (T == P || T == RISCC::R0 || P == RISCC::R0 || T == RISCC::R7 ||
-          P == RISCC::R7 || !Loop.isLiveIn(P) || Loop.isLiveIn(T) ||
+      if (T == P || T == RISCC::R0 || P == RISCC::R0 || T == SP ||
+          P == SP || !Loop.isLiveIn(P) || Loop.isLiveIn(T) ||
           Exit->isLiveIn(T))
         continue;
       // T is dead on entry, so the swapped P cannot be read before its
@@ -2564,6 +2573,7 @@ static bool sinkLoopInductionSaves(MachineFunction &MF) {
           MachineFunctionProperties::Property::TracksLiveness))
     return false;
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const MCRegister SP = STI.getStackPointer();
   const auto &TII = *STI.getInstrInfo();
   const auto &TRI = *STI.getRegisterInfo();
   const unsigned Mov = TII.getNativeOpcode(RISCC::MOV);
@@ -2599,7 +2609,7 @@ static bool sinkLoopInductionSaves(MachineFunction &MF) {
       if (Save.getOpcode() != Mov || Save.getNumOperands() != 2 || !Plain(Save))
         continue;
       Register T = Save.getOperand(0).getReg(), P = Save.getOperand(1).getReg();
-      if (P == T || P == RISCC::R7 || T == RISCC::R7 ||
+      if (P == T || P == SP || T == SP ||
           !Save.getOperand(0).isRenamable() ||
           !Save.getOperand(1).isRenamable() || !Loop.isLiveIn(P) ||
           Loop.isLiveIn(T) || !Exit->isLiveIn(P) || !Exit->isLiveIn(T))
@@ -2730,6 +2740,7 @@ static bool pipelineLoopSaves(MachineFunction &MF) {
           MachineFunctionProperties::Property::TracksLiveness))
     return false;
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const MCRegister SP = STI.getStackPointer();
   const auto &TII = *STI.getInstrInfo();
   const auto &TRI = *STI.getRegisterInfo();
   const unsigned Mov = TII.getNativeOpcode(RISCC::MOV);
@@ -2780,7 +2791,7 @@ static bool pipelineLoopSaves(MachineFunction &MF) {
         Z == RISCC::R0 ||
         llvm::any_of(ArrayRef<Register>({X, Y, Z}),
                      [&](Register R) {
-                       return R == RISCC::R7 || !STI.getGPRClass()->contains(R);
+                       return R == SP || !STI.getGPRClass()->contains(R);
                      }) ||
         !Head->isLiveIn(Z) || Head->isLiveIn(Y) || !Head->isLiveIn(X) ||
         llvm::any_of(Latch.successors(),
@@ -2825,7 +2836,7 @@ static bool pipelineLoopSaves(MachineFunction &MF) {
     Live.addLiveIns(*Head);
     Register Tmp;
     for (MCPhysReg R : *STI.getGPRClass())
-      if (R != RISCC::R7 && R != Y && Live.available(MF.getRegInfo(), R) &&
+      if (R != SP && R != Y && Live.available(MF.getRegInfo(), R) &&
           (MF.getFrameInfo().isCalleeSavedInfoValid() ||
            !TRI.isCalleeSavedPhysReg(R, MF)) &&
           std::none_of(First, std::next(Consumer), [&](const MachineInstr &I) {
@@ -2902,6 +2913,7 @@ static bool fillLoopLoadGap(MachineFunction &MF) {
           MachineFunctionProperties::Property::TracksLiveness))
     return false;
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const MCRegister SP = STI.getStackPointer();
   const auto &TII = *STI.getInstrInfo();
   const auto &TRI = *STI.getRegisterInfo();
   const unsigned LD = TII.getNativeOpcode(RISCC::LD);
@@ -2945,7 +2957,7 @@ static bool fillLoopLoadGap(MachineFunction &MF) {
         Copy->getOperand(0).getReg() != RISCC::R0)
       continue;
     Register Ptr = Copy->getOperand(1).getReg();
-    if (Ptr == RISCC::R0 || Ptr == RISCC::R7 ||
+    if (Ptr == RISCC::R0 || Ptr == SP ||
         !Copy->getOperand(1).isRenamable() ||
         llvm::any_of(Latch.successors(),
                      [&](auto *BB) { return BB != Head && BB->isLiveIn(Ptr); }))
@@ -3023,7 +3035,7 @@ static bool fillLoopLoadGap(MachineFunction &MF) {
       Init = &*I;
       Invariant = Init->getOperand(0).getReg();
       Register Src = Init->getOperand(1).getReg();
-      if (Invariant == RISCC::R7 || Invariant == RISCC::R0 ||
+      if (Invariant == SP || Invariant == RISCC::R0 ||
           Invariant == Ptr || Head->isLiveIn(Invariant) || !Head->isLiveIn(Src))
         continue;
       auto J = std::find_if(std::next(I), End, [&](const MachineInstr &MI) {
@@ -3048,7 +3060,7 @@ static bool fillLoopLoadGap(MachineFunction &MF) {
     Live.addLiveIns(*Head);
     Register Tmp;
     for (MCPhysReg R : *STI.getGPRClass())
-      if (R != RISCC::R0 && R != RISCC::R7 && R != Ptr && R != Invariant &&
+      if (R != RISCC::R0 && R != SP && R != Ptr && R != Invariant &&
           (MF.getFrameInfo().isCalleeSavedInfoValid() ||
            !TRI.isCalleeSavedPhysReg(R, MF)) &&
           Live.available(MF.getRegInfo(), R)) {
@@ -3142,6 +3154,7 @@ static bool keepLoadBaseAtJoin(MachineFunction &MF) {
           MachineFunctionProperties::Property::TracksLiveness))
     return false;
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const MCRegister SP = STI.getStackPointer();
   const auto &TII = *STI.getInstrInfo();
   const auto &TRI = *STI.getRegisterInfo();
   const unsigned Mov = TII.getNativeOpcode(RISCC::MOV);
@@ -3174,7 +3187,7 @@ static bool keepLoadBaseAtJoin(MachineFunction &MF) {
     if (Save == Head.end())
       continue;
     Register T = Save->getOperand(0).getReg(), P = Save->getOperand(1).getReg();
-    if (P == T || P == RISCC::R7 || T == RISCC::R7 || !Head.isLiveIn(P) ||
+    if (P == T || P == SP || T == SP || !Head.isLiveIn(P) ||
         Head.isLiveIn(T) ||
         llvm::any_of(Latch->successors(), [&](const MachineBasicBlock *BB) {
           return BB != &Head && BB->isLiveIn(P);
@@ -3474,6 +3487,7 @@ static bool foldConditionalImmediateAdds(MachineFunction &MF) {
   if (MF.getFunction().hasOptSize() || !MF.getRegInfo().tracksLiveness())
     return false;
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  const MCRegister SP = STI.getStackPointer();
   const auto &TII = *STI.getInstrInfo();
   const auto &TRI = *STI.getRegisterInfo();
   const unsigned Add = TII.getNativeOpcode(RISCC::ADD);
@@ -3516,7 +3530,7 @@ static bool foldConditionalImmediateAdds(MachineFunction &MF) {
       Register Other = I->getOperand(2).getReg();
       if (Src == Dst)
         std::swap(Src, Other);
-      if (Other != Dst || Src == Dst || Dst == RISCC::R7 || Src == RISCC::R7 ||
+      if (Other != Dst || Src == Dst || Dst == SP || Src == SP ||
           !Join.isLiveIn(Dst) || !Join.isLiveIn(Src))
         continue;
       auto TouchesSrc = [&](const MachineInstr &MI) {

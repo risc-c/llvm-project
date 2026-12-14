@@ -13,6 +13,12 @@
 #include <memory>
 
 namespace llvm {
+namespace RISCC {
+inline bool isJALZTarget(uint64_t Address) {
+  return Address <= 510 && !(Address & 1);
+}
+} // namespace RISCC
+
 class Target;
 class MCAsmBackend;
 class MCCodeEmitter;

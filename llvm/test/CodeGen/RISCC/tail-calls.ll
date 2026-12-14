@@ -1,8 +1,8 @@
 ; REQUIRES: riscc-registered-target
-; RUN: llc -mtriple=riscc-none-elf -mcpu=full -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,FULL
-; RUN: llc -mtriple=riscc-none-elf -mcpu=sys -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,FULL,SYS
-; RUN: llc -mtriple=riscc-none-elf -mcpu=min -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,MIN
-; RUN: llc -mtriple=riscc-none-elf -mcpu=nano -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,NANO
+; RUN: llc -mtriple=riscc-none-elf -mcpu=full -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,FULL -DSP=r7
+; RUN: llc -mtriple=riscc-none-elf -mcpu=sys -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,FULL,SYS -DSP=r7
+; RUN: llc -mtriple=riscc-none-elf -mcpu=min -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,MIN -DSP=r7
+; RUN: llc -mtriple=riscc-none-elf -mcpu=nano -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,NANO -DSP=r6
 
 target triple = "riscc-none-elf"
 
@@ -46,7 +46,7 @@ define i16 @callee_saved_tail(i16 %x) {
 ; stack copying or return-link preservation is needed to forward it unchanged.
 define i16 @direct_tail_four_args(i16 %a, i16 %b, i16 %c, i16 %d) {
 ; CHECK-LABEL: direct_tail_four_args:
-; CHECK-NOT:   addi r7,
+; CHECK-NOT:   addi [[SP]],
 ; CHECK-NOT:   ld r
 ; CHECK-NOT:   st r
 ; FULL:        jall s0, four_args
@@ -72,10 +72,10 @@ define i16 @indirect_tail(ptr %callee_ptr, i16 %x) {
 
 define i16 @framed_tail(i16 %x) {
 ; CHECK-LABEL: framed_tail:
-; CHECK:       addi r7, -2
-; CHECK-NEXT:  st r1, [r7 + 0]
-; CHECK-NEXT:  ld r1, [r7 + 0]
-; CHECK-NEXT:  addi r7, 2
+; CHECK:       addi [[SP]], -2
+; CHECK-NEXT:  st r1, [[[SP]] + 0]
+; CHECK-NEXT:  ld r1, [[[SP]] + 0]
+; CHECK-NEXT:  addi [[SP]], 2
 ; FULL-NEXT:   jall s0, callee
 ; MIN-NEXT:    ldi16 r0, callee
 ; MIN-NEXT:    jalr s0, r0
@@ -96,8 +96,8 @@ define i16 @call_then_tail(i16 %x) {
 ; MIN:         jalr s3,
 ; MIN:         mts s3,
 ; MIN:         jalr s0,
-; NANO:        jalr r6,
-; NANO:        ld r6,
+; NANO:        jalr r7,
+; NANO:        ld r7,
 ; NANO:        jalr r0,
   %first = call i16 @callee(i16 %x)
   %result = tail call i16 @callee(i16 %first)
@@ -108,10 +108,10 @@ define i16 @call_then_tail(i16 %x) {
 define i16 @large_indirect_tail(ptr %callee_ptr, i16 %x) {
 ; CHECK-LABEL: large_indirect_tail:
 ; CHECK:       ldi r0, 200
-; CHECK:       sub r7, r7,
+; CHECK:       sub [[SP]], [[SP]],
 ; CHECK:       mov r3, r1
 ; CHECK:       ldi r0, 200
-; CHECK-NEXT:  add r7, r7, r0
+; CHECK-NEXT:  add [[SP]], [[SP]], r0
 ; FULL-NEXT:   jalr s0, r3
 ; MIN-NEXT:    jalr s0, r3
 ; NANO-NEXT:   jalr r0, r3
@@ -125,7 +125,7 @@ define i16 @large_indirect_tail(ptr %callee_ptr, i16 %x) {
 
 define i16 @forward_stack_tail(i16 %a, i16 %b, i16 %c, i16 %d, i16 %e) {
 ; CHECK-LABEL: forward_stack_tail:
-; CHECK-NOT:   addi r7,
+; CHECK-NOT:   addi [[SP]],
 ; FULL:        jall s0, five_args
 ; MIN:         jalr s0, r0
 ; NANO:        jalr r0, r0
@@ -138,10 +138,10 @@ define i16 @reject_indirect_four_args(
 ; CHECK-LABEL: reject_indirect_four_args:
 ; FULL:        jalr s3, r{{[0-6]}}
 ; MIN:         jalr s3, r{{[0-6]}}
-; NANO:        jalr r6, r{{[0-6]}}
+; NANO:        jalr r7, r{{[0-57]}}
 ; SYS:         jalr s0, r0
 ; MIN:         jalr s0, r0
-; NANO:        jalr r0, r{{[0-6]}}
+; NANO:        jalr r0, r{{[0-57]}}
   %result = tail call i16 %callee_ptr(i16 %a, i16 %b, i16 %c, i16 %d)
   ret i16 %result
 }
@@ -163,7 +163,7 @@ define i16 @reject_indirect_three_args(ptr %fn, i16 %a, i16 %b, i16 %c) {
 ; CHECK-LABEL: reject_indirect_three_args:
 ; FULL: jalr s3,
 ; MIN: jalr s3,
-; NANO: jalr r6,
+; NANO: jalr r7,
   %r = tail call i16 %fn(i16 %a, i16 %b, i16 %c)
   ret i16 %r
 }

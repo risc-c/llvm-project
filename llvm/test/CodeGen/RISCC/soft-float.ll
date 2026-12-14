@@ -326,7 +326,7 @@ define float @floor_f32(float %value) {
 define float @copysign_f32(float %value, float %sign) {
 ; CHECK-LABEL: copysign_f32:
 ; CHECK-NOT: jall s3, copysignf
-; CHECK: {{ret s3|jalr r0, r6}}
+; CHECK: {{ret s3|jalr r0, r7}}
   %result = call float @llvm.copysign.f32(float %value, float %sign)
   ret float %result
 }
@@ -376,7 +376,7 @@ define double @floor_f64(double %value) {
 define double @copysign_f64(double %value, double %sign) {
 ; CHECK-LABEL: copysign_f64:
 ; CHECK-NOT: jall s3, copysign
-; CHECK: {{ret s3|jalr r0, r6}}
+; CHECK: {{ret s3|jalr r0, r7}}
   %result = call double @llvm.copysign.f64(double %value, double %sign)
   ret double %result
 }

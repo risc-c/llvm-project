@@ -10,12 +10,12 @@ declare { i16, i1 } @llvm.umul.with.overflow.i16(i16, i16)
 ; i32 operands must remain whole ABI arguments: r1:r2, then stack.
 define i1 @overflow(i16 %a, i16 %b) {
 ; CHECK-LABEL: overflow:
-; CHECK:       st r2, [r7 + 0]
+; CHECK:       st r2, [r6 + 0]
 ; CHECK:       ldi [[ZERO:r[0-5]]], 0
-; CHECK-NEXT:  st [[ZERO]], [r7 + 2]
+; CHECK-NEXT:  st [[ZERO]], [r6 + 2]
 ; CHECK:       ldi r2, 0
 ; CHECK:       ldi16 r0, __mulsi3
-; CHECK-NEXT:  jalr r6, r0
+; CHECK-NEXT:  jalr r7, r0
   %result = call { i16, i1 } @llvm.umul.with.overflow.i16(i16 %a, i16 %b)
   %overflow = extractvalue { i16, i1 } %result, 1
   ret i1 %overflow

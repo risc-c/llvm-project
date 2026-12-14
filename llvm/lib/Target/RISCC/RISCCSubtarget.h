@@ -24,6 +24,7 @@ class RISCCSubtarget final : public RISCCGenSubtargetInfo {
   bool HasSys = false;
   bool HasIFLUSH = false;
   bool HasLongJall = false;
+  bool HasJalz = false;
   bool HasWideShift = false;
   bool HasMul = false;
   bool HasMulhu = false;
@@ -47,6 +48,7 @@ public:
   bool hasSys() const { return HasSys; }
   bool hasIFLUSH() const { return HasIFLUSH; }
   bool hasLongJall() const { return HasLongJall; }
+  bool hasJalz() const { return HasJalz; }
   bool hasWideShift() const { return HasWideShift; }
   bool hasMul() const { return HasMul; }
   bool hasMulhu() const { return HasMulhu; }
@@ -55,6 +57,7 @@ public:
   bool hasDivu() const { return HasDivu; }
   bool isNano() const { return IsNano; }
   bool isRC32() const { return IsRC32; }
+  MCRegister getStackPointer() const { return IsNano ? RISCC::R6 : RISCC::R7; }
   MVT getXLenVT() const { return IsRC32 ? MVT::i32 : MVT::i16; }
   unsigned getSlotSize() const { return IsRC32 ? 4 : 2; }
   bool isLegalWordOffset(int64_t Offset) const {

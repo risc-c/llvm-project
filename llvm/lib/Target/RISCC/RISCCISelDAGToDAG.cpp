@@ -8,6 +8,7 @@
 
 #include "MCTargetDesc/RISCCMCTargetDesc.h"
 #include "RISCC.h"
+#include "RISCCCallPolicy.h"
 #include "RISCCMatInt.h"
 #include "RISCCSubtarget.h"
 #include "RISCCTargetMachine.h"
@@ -228,6 +229,29 @@ void RISCCDAGToDAGISel::Select(SDNode *N) {
   SDLoc DL(N);
   const RISCCInstrInfo &TII = *Subtarget->getInstrInfo();
   switch (N->getOpcode()) {
+  case RISCCISD::CALL_PRIVATE:
+  case RISCCISD::CALL: {
+    // JALZ defines the private S7 link on mainline and the ordinary Nano
+    // link. A section attribute alone cannot change a public function ABI.
+    if (!Subtarget->hasJalz() ||
+        (N->getOpcode() == RISCCISD::CALL) != Subtarget->isNano())
+      break;
+    auto *GA = dyn_cast<GlobalAddressSDNode>(N->getOperand(1));
+    if (!GA || GA->getOffset())
+      break;
+    auto *F = dyn_cast<Function>(GA->getGlobal());
+    if (!F || !isRISCCZeroPageFunction(*F))
+      break;
+    // Keep argument registers, the call-preserved mask and optional glue.
+    SmallVector<SDValue, 8> Ops;
+    for (unsigned I = 1; I != N->getNumOperands(); ++I)
+      Ops.push_back(N->getOperand(I));
+    Ops.insert(Ops.end() - (Ops.back().getValueType() == MVT::Glue),
+               N->getOperand(0));
+    unsigned Opcode = Subtarget->isNano() ? RISCC::JALZ_NANO : RISCC::JALZ;
+    CurDAG->SelectNodeTo(N, Opcode, N->getVTList(), Ops);
+    return;
+  }
   case ISD::OR:
     if (selectMaskedMerge(N))
       return;

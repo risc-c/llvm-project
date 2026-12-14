@@ -255,7 +255,7 @@ public:
                        (!ST->hasWideShift() && F.hasMinSize())) {}
 
   unsigned getNumberOfRegisters(unsigned ClassID) const override {
-    // The compact ALU bank has eight registers, but R7 is the stack pointer.
+    // The compact ALU bank has eight registers, including the stack pointer.
     // S registers cache spills; they cannot serve as arithmetic operands.
     return ClassID == 0 ? 7 : 0;
   }

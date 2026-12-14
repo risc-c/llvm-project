@@ -18,6 +18,11 @@
 
 using namespace llvm;
 
+bool llvm::isRISCCZeroPageFunction(const Function &F) {
+  StringRef Section = F.getSection();
+  return Section == ".text.jalz" || Section.starts_with(".text.jalz.");
+}
+
 namespace {
 static cl::opt<bool> EnablePrivateNarrowCalls(
     "riscc-private-narrow-calls", cl::Hidden, cl::init(true),
@@ -80,7 +85,7 @@ bool selectArgumentRegisters(Module &M) {
     if (Eligible) {
       unsigned Limit = std::min(unsigned(PrivateArgumentRegisters), 6u);
       if (F.getFnAttribute("target-cpu").getValueAsString() == "nano")
-        Limit = std::min(Limit, 5u); // R6 holds Nano's return address.
+        Limit = std::min(Limit, 5u); // Nano reserves R6 for the stack.
       unsigned Slots = 0;
       for (Argument &Arg : F.args()) {
         Type *Ty = Arg.getType();

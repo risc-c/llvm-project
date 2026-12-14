@@ -81,8 +81,11 @@ static cl::opt<bool> EnableSelectiveRemat(
 void RISCCInstrInfo::anchor() {}
 
 RISCCInstrInfo::RISCCInstrInfo(const RISCCSubtarget &STI)
-    : RISCCGenInstrInfo(STI, RI, RISCC::ADJCALLSTACKDOWN,
-                        RISCC::ADJCALLSTACKUP),
+    : RISCCGenInstrInfo(STI, RI,
+                        STI.isNano() ? RISCC::ADJCALLSTACKDOWN_NANO
+                                     : RISCC::ADJCALLSTACKDOWN,
+                        STI.isNano() ? RISCC::ADJCALLSTACKUP_NANO
+                                     : RISCC::ADJCALLSTACKUP),
       RI(STI), STI(STI) {}
 
 unsigned RISCCInstrInfo::getNativeOpcode(unsigned RC16Opcode) const {
@@ -186,7 +189,7 @@ outliner::InstrType RISCCInstrInfo::getOutliningTypeImpl(
       MI.hasUnmodeledSideEffects() || MI.isBundled() || MI.isNotDuplicable() ||
       MI.getFlag(MachineInstr::FrameSetup) ||
       MI.getFlag(MachineInstr::FrameDestroy) || MI.getOpcode() == RISCC::LDPC ||
-      MI.modifiesRegister(RISCC::R7, &RI))
+      MI.modifiesRegister(STI.getStackPointer(), &RI))
     return outliner::InstrType::Illegal;
   // Literal calls use R0 as their target and S7 as the link. Neither may be
   // part of the shared sequence; liveness across it is checked separately.
@@ -752,21 +755,22 @@ void RISCCInstrInfo::insertIndirectBranch(MachineBasicBlock &MBB,
       // the scratch in a balanced temporary slot below the current SP,
       // independent of whether the path has executed the prologue. The
       // restore block immediately undoes the adjustment before the target.
+      MCRegister SP = STI.getStackPointer();
       int Slot = STI.getSlotSize();
-      BuildMI(MBB, Address, DL, get(getNativeOpcode(RISCC::ADDI)), RISCC::R7)
-          .addReg(RISCC::R7)
+      BuildMI(MBB, Address, DL, get(getNativeOpcode(RISCC::ADDI)), SP)
+          .addReg(SP)
           .addImm(-Slot);
       BuildMI(MBB, Address, DL, get(getNativeOpcode(RISCC::ST)))
           .addReg(Scratch, RegState::Kill)
-          .addReg(RISCC::R7)
+          .addReg(SP)
           .addImm(0);
       BuildMI(RestoreBB, RestoreBB.end(), DL, get(getNativeOpcode(RISCC::LD)),
               Scratch)
-          .addReg(RISCC::R7)
+          .addReg(SP)
           .addImm(0);
       BuildMI(RestoreBB, RestoreBB.end(), DL, get(getNativeOpcode(RISCC::ADDI)),
-              RISCC::R7)
-          .addReg(RISCC::R7)
+              SP)
+          .addReg(SP)
           .addImm(Slot);
     } else {
       int FI =

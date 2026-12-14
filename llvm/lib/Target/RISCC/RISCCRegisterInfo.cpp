@@ -23,7 +23,7 @@ using namespace llvm;
 #include "RISCCGenRegisterInfo.inc"
 
 RISCCRegisterInfo::RISCCRegisterInfo(const RISCCSubtarget &STI)
-    : RISCCGenRegisterInfo(STI.isNano() ? RISCC::R6 : RISCC::S3), STI(STI) {}
+    : RISCCGenRegisterInfo(STI.isNano() ? RISCC::R7 : RISCC::S3), STI(STI) {}
 
 const TargetRegisterClass *
 RISCCRegisterInfo::getCrossCopyRegClass(const TargetRegisterClass *RC) const {
@@ -135,7 +135,7 @@ bool RISCCRegisterInfo::isNonallocatableRegisterCalleeSave(
 
 BitVector RISCCRegisterInfo::getReservedRegs(const MachineFunction &) const {
   BitVector R(getNumRegs());
-  R.set(RISCC::R7);
+  R.set(STI.getStackPointer());
   for (MCRegister Reg : {RISCC::S0, RISCC::S1, RISCC::S2, RISCC::S3, RISCC::S4,
                          RISCC::S5, RISCC::S6, RISCC::S7})
     R.set(Reg);
@@ -153,7 +153,7 @@ static void materializeFrameAddress(MachineBasicBlock &MBB,
                                     const RISCCSubtarget &STI, Register Dst,
                                     int64_t Offset) {
   const RISCCInstrInfo &TII = *STI.getInstrInfo();
-  assert(Dst != RISCC::R7 &&
+  assert(Dst != STI.getStackPointer() &&
          "frame address must not overwrite the stack pointer");
   // A copy plus one immediate add is cheaper than a general constant. RC32
   // also benefits from two adds instead of introducing a four-byte literal.
@@ -163,12 +163,12 @@ static void materializeFrameAddress(MachineBasicBlock &MBB,
     // for the offset as well, avoiding a scavenged register and an SP copy.
     TII.materializeImmediate(MBB, I, DL, Dst, Offset);
     BuildMI(MBB, I, DL, TII.get(TII.getNativeOpcode(RISCC::ADD)), Dst)
-        .addReg(RISCC::R7)
+        .addReg(STI.getStackPointer())
         .addReg(Dst, RegState::Kill);
     return;
   }
   BuildMI(MBB, I, DL, TII.get(TII.getNativeOpcode(RISCC::MOV)), Dst)
-      .addReg(RISCC::R7);
+      .addReg(STI.getStackPointer());
   while (Offset) {
     int64_t Step = std::clamp<int64_t>(Offset, -128, 127);
     BuildMI(MBB, I, DL, TII.get(TII.getNativeOpcode(RISCC::ADDI)), Dst)
@@ -199,7 +199,7 @@ bool RISCCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   }
 
   if (STI.isLegalWordOffset(Offset)) {
-    MI.getOperand(FIOperandNum).ChangeToRegister(RISCC::R7, false);
+    MI.getOperand(FIOperandNum).ChangeToRegister(STI.getStackPointer(), false);
     MI.getOperand(FIOperandNum + 1).ChangeToImmediate(Offset);
     return false;
   }
@@ -212,7 +212,7 @@ bool RISCCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   } else {
     TII.materializeImmediate(*MI.getParent(), II, DL, Scratch, Offset);
     BuildMI(*MI.getParent(), II, DL, TII.get(RISCC::ADD), Scratch)
-        .addReg(RISCC::R7)
+        .addReg(STI.getStackPointer())
         .addReg(Scratch, RegState::Kill);
   }
   MI.getOperand(FIOperandNum).ChangeToRegister(Scratch, false);
@@ -221,5 +221,5 @@ bool RISCCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
 }
 
 Register RISCCRegisterInfo::getFrameRegister(const MachineFunction &) const {
-  return RISCC::R7;
+  return STI.getStackPointer();
 }

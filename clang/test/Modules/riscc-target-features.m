@@ -14,6 +14,11 @@
 // RUN:   -fmodules-cache-path=%t/full -fmodule-map-file=%S/Inputs/RISCCFeatures/module.modulemap \
 // RUN:   -fsyntax-only %s 2>&1 | FileCheck %s --check-prefix=FULL
 
+// RUN: %clang_cc1 -triple riscc-none-elf -target-cpu nano -target-feature +jalz \
+// RUN:   -fmodules -fmodules-cache-path=%t/jalz -fmodule-map-file=%S/Inputs/RISCCFeatures/module.modulemap \
+// RUN:   -fsyntax-only %s
+
+#ifndef __RISCC_JALZ__
 @import RISCCFeatures.riscc;
 @import RISCCFeatures.nano;
 @import RISCCFeatures.min;
@@ -22,6 +27,8 @@
 @import RISCCFeatures.jal16;
 @import RISCCFeatures.mul;
 @import RISCCFeatures.full;
+#endif
+@import RISCCFeatures.jalz;
 
 // NANO: module 'RISCCFeatures.min' requires feature 'min'
 // NANO: module 'RISCCFeatures.sys' requires feature 'sys'
@@ -44,3 +51,4 @@
 
 // FULL: module 'RISCCFeatures.nano' requires feature 'nano'
 // FULL: module 'RISCCFeatures.min' requires feature 'min'
+// FULL: module 'RISCCFeatures.jalz' requires feature 'jalz'

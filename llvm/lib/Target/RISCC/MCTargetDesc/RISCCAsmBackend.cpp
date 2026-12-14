@@ -51,6 +51,8 @@ public:
     // The generic ELF streamer uses this alias for call-graph profiles.
     if (Name == "R_RISCC_NONE" || Name == "BFD_RELOC_NONE")
       return FirstLiteralRelocationKind + ELF::R_RISCC_NONE;
+    if (Name == "R_RISCC_JALZ8")
+      return FirstLiteralRelocationKind + ELF::R_RISCC_JALZ8;
     if (Name == "R_RISCC_RELAX_CALL")
       return FirstLiteralRelocationKind + ELF::R_RISCC_RELAX_CALL;
     if (Name == "R_RISCC_RELAX_TAIL")
@@ -68,6 +70,7 @@ public:
         {"fixup_jall21", 0, 32, 0},       {"fixup_pcrel8_word", 0, 8, 0},
         {"fixup_pcrel8_branch", 0, 8, 0}, {"fixup_tpoff_lo8", 0, 8, 0},
         {"fixup_tpoff_hi8", 0, 8, 0},     {"fixup_insn_align", 0, 0, 0},
+        {"fixup_jalz8", 0, 8, 0},
     };
     static_assert(std::size(Infos) == RISCC::NumTargetFixupKinds);
     if (mc::isRelocRelocation(Kind))
@@ -106,7 +109,8 @@ public:
       case RISCCMCExpr::VK_CODE:
         Valid = Kind == FK_Data_2 || Kind == RISCC::fixup_code16 ||
                 Kind == RISCC::fixup_code_lo8 ||
-                Kind == RISCC::fixup_code_hi8 || Kind == RISCC::fixup_jall21;
+                Kind == RISCC::fixup_code_hi8 || Kind == RISCC::fixup_jall21 ||
+                Kind == RISCC::fixup_jalz8;
         break;
       case RISCCMCExpr::VK_TPOFF:
         Valid = Kind == FK_Data_4 || Kind == RISCC::fixup_tpoff_lo8 ||
@@ -204,6 +208,15 @@ public:
           Value &= 0xff;
         if (Kind == RISCC::fixup_code_hi8)
           Value >>= 8;
+        break;
+      case RISCC::fixup_jalz8:
+        if (!RISCC::isJALZTarget(Value)) {
+          getContext().reportError(
+              Fixup.getLoc(),
+              "JALZ target must be an even byte address in 0..510");
+          return;
+        }
+        Value = (Value & 0xfe) | (Value >> 8);
         break;
       case RISCC::fixup_pcrel8_word:
       case RISCC::fixup_pcrel8_branch: {

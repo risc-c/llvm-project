@@ -41,7 +41,7 @@ def GPRCaller : RegisterClass<"RISCC", [i16], 16,
 // This avoids conflating the copied link with a callee-saved register's own
 // incoming value when the prologue/epilogue pass saves that register.
 def GPRNanoCaller : RegisterClass<"RISCC", [i16], 16,
-  (add R0, R1, R2, R3, R6)>;
+  (add R0, R1, R2, R3, R7)>;
 def SREG : RegisterClass<"RISCC", [i16], 16,
   (add S0, S1, S2, S3, S4, S5, S6, S7)>;
 def SREG32 : RegisterClass<"RISCC", [i32], 32,
@@ -52,4 +52,4 @@ def CSR_RISCC_CallPreserved : CalleeSavedRegs<(add R4, R5, R6, R7, S5, S6)>;
 def CSR_RISCC_SRegPreservingCall :
     CalleeSavedRegs<(add R4, R5, R6, R7, S2, S4, S5, S6, S7)>;
 def CSR_RISCC_Nano : CalleeSavedRegs<(add R4, R5)>;
-def CSR_RISCC_Nano_CallPreserved : CalleeSavedRegs<(add R4, R5, R7)>;
+def CSR_RISCC_Nano_CallPreserved : CalleeSavedRegs<(add R4, R5, R6)>;

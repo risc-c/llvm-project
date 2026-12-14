@@ -34,17 +34,17 @@
 # MIN: warning: invalid instruction encoding
 
 # Direct data-memory operations reserve their other low-register selectors.
-0x51 0xc0
+0x70 0xc0
 # FULL: warning: invalid instruction encoding
 # MIN: warning: invalid instruction encoding
 0x59 0xc0
 # FULL: warning: invalid instruction encoding
 # MIN: warning: invalid instruction encoding
-0x71 0xc0
+0x72 0xc0
 # FULL: warning: invalid instruction encoding
 # MIN: warning: invalid instruction encoding
 
-# The compact two-operand group reserves ooo=101..111.
+# The compact two-operand group reserves ooo=101.
 0x8d 0xeb
 # FULL: warning: invalid instruction encoding
 # MIN: warning: invalid instruction encoding

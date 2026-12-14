@@ -858,6 +858,39 @@ static void getWebAssemblyTargetFeatures(const Driver &D,
                             options::OPT_m_wasm_Features_Group);
 }
 
+static void getRISCCTargetFeatures(const ArgList &Args,
+                                   std::vector<StringRef> &Features) {
+  const Arg *Mdu = Args.getLastArg(options::OPT_mmdu, options::OPT_mno_mdu);
+  const Arg *Mulhu =
+      Args.getLastArg(options::OPT_mmulhu, options::OPT_mno_mulhu);
+  // Preserve the order of the last setting for each option family: MDU
+  // implies MULHU, and disabling MULHU also disables its dependent MDU.
+  for (const Arg *A :
+       Args.filtered(options::OPT_mmdu, options::OPT_mno_mdu,
+                     options::OPT_mmulhu, options::OPT_mno_mulhu)) {
+    if (A == Mdu)
+      Features.push_back(A->getOption().matches(options::OPT_mmdu) ? "+mdu"
+                                                                   : "-mdu");
+    else if (A == Mulhu)
+      Features.push_back(
+          A->getOption().matches(options::OPT_mmulhu) ? "+mulhu" : "-mulhu");
+  }
+  AddTargetFeature(Args, Features, options::OPT_madds, options::OPT_mno_adds,
+                   "adds");
+  AddTargetFeature(Args, Features, options::OPT_mvsh, options::OPT_mno_vsh,
+                   "vsh");
+  AddTargetFeature(Args, Features, options::OPT_mjalz, options::OPT_mno_jalz,
+                   "jalz");
+  if (const Arg *A =
+          Args.getLastArg(options::OPT_mrc32, options::OPT_mno_rc32))
+    Features.push_back(A->getOption().matches(options::OPT_mrc32) ? "+rc32"
+                                                                  : "-rc32");
+  if (const Arg *A =
+          Args.getLastArg(options::OPT_mrc32x, options::OPT_mno_rc32x))
+    Features.push_back(
+        A->getOption().matches(options::OPT_mrc32x) ? "+rc32x" : "-rc32x");
+}
+
 void tools::getTargetFeatures(const Driver &D, const llvm::Triple &Triple,
                               const ArgList &Args, ArgStringList &CmdArgs,
                               bool ForAS, bool IsAux) {
@@ -889,36 +922,9 @@ void tools::getTargetFeatures(const Driver &D, const llvm::Triple &Triple,
   case llvm::Triple::riscv64be:
     riscv::getRISCVTargetFeatures(D, Triple, Args, Features);
     break;
-  case llvm::Triple::riscc: {
-    const Arg *Mdu = Args.getLastArg(options::OPT_mmdu, options::OPT_mno_mdu);
-    const Arg *Mulhu =
-        Args.getLastArg(options::OPT_mmulhu, options::OPT_mno_mulhu);
-    // Preserve the order of the last setting for each option family: MDU
-    // implies MULHU, and disabling MULHU also disables its dependent MDU.
-    for (const Arg *A :
-         Args.filtered(options::OPT_mmdu, options::OPT_mno_mdu,
-                       options::OPT_mmulhu, options::OPT_mno_mulhu)) {
-      if (A == Mdu)
-        Features.push_back(A->getOption().matches(options::OPT_mmdu) ? "+mdu"
-                                                                     : "-mdu");
-      else if (A == Mulhu)
-        Features.push_back(
-            A->getOption().matches(options::OPT_mmulhu) ? "+mulhu" : "-mulhu");
-    }
-    AddTargetFeature(Args, Features, options::OPT_madds, options::OPT_mno_adds,
-                     "adds");
-    AddTargetFeature(Args, Features, options::OPT_mvsh, options::OPT_mno_vsh,
-                     "vsh");
-    if (const Arg *A =
-            Args.getLastArg(options::OPT_mrc32, options::OPT_mno_rc32))
-      Features.push_back(A->getOption().matches(options::OPT_mrc32) ? "+rc32"
-                                                                    : "-rc32");
-    if (const Arg *A =
-            Args.getLastArg(options::OPT_mrc32x, options::OPT_mno_rc32x))
-      Features.push_back(
-          A->getOption().matches(options::OPT_mrc32x) ? "+rc32x" : "-rc32x");
+  case llvm::Triple::riscc:
+    getRISCCTargetFeatures(Args, Features);
     break;
-  }
   case llvm::Triple::systemz:
     systemz::getSystemZTargetFeatures(D, Args, Features);
     break;
@@ -1160,6 +1166,15 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
   if (!CPU.empty())
     CmdArgs.push_back(
         Args.MakeArgString(Twine(PluginOptPrefix) + ExtraDash + "mcpu=" + CPU));
+
+  if (Triple.getArch() == llvm::Triple::riscc) {
+    // The LTO target machine must use the same ABI and extensions as cc1.
+    std::vector<StringRef> Features;
+    getRISCCTargetFeatures(Args, Features);
+    if (!Features.empty())
+      CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) + "-mattr=" +
+                                           llvm::join(Features, ",")));
+  }
 
   if (Args.getLastArg(options::OPT_O_Group)) {
     unsigned OptimizationLevel =
