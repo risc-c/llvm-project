@@ -1,9 +1,9 @@
 # REQUIRES: riscc-registered-target
-# RUN: llc -mtriple=riscc-none-elf -mcpu=full -riscc-loop-spill-promotion -riscc-loop-spill-hoist=false \
+# RUN: llc -mtriple=riscc-none-elf -mcpu=full \
 # RUN:   -run-pass=riscc-sreg-allocator -verify-machineinstrs %s -o - | FileCheck %s
 # RUN: sed -e 's/\bLD\b/LD32/g' -e 's/\bST\b/ST32/g' -e 's/\bADDI\b/ADDI32/g' -e 's/\bFRAMEADDR\b/FRAMEADDR32/g' \
 # RUN:   -e 's/size: 2/size: 4/g' -e 's/alignment: 2/alignment: 4/g' -e 's/(s16)/(s32)/g' %s | llc -x mir \
-# RUN:   -mtriple=riscc-none-elf -mcpu=full -mattr=+rc32 -riscc-loop-spill-promotion -riscc-loop-spill-hoist=false \
+# RUN:   -mtriple=riscc-none-elf -mcpu=full -mattr=+rc32 \
 # RUN:   -run-pass=riscc-sreg-allocator -verify-machineinstrs -o - | FileCheck %s
 
 # These guards deliberately keep loop spill traffic. The ordinary S-register

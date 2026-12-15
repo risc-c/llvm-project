@@ -1,11 +1,12 @@
 # REQUIRES: riscc-registered-target
-# RUN: llc -mtriple=riscc-none-elf -mcpu=full -riscc-loop-spill-hoist -riscc-loop-spill-promotion=false \
+# RUN: llc -mtriple=riscc-none-elf -mcpu=full \
 # RUN:   -run-pass=riscc-sreg-allocator -verify-machineinstrs %s -o - | FileCheck %s
 # RUN: sed -e 's/\bLD\b/LD32/g' -e 's/\bST\b/ST32/g' -e 's/\bFRAMEADDR\b/FRAMEADDR32/g' -e 's/size: 2/size: 4/g' \
 # RUN:   -e 's/alignment: 2/alignment: 4/g' -e 's/(s16)/(s32)/g' %s | llc -x mir -mtriple=riscc-none-elf -mcpu=full \
-# RUN:   -mattr=+rc32 -riscc-loop-spill-hoist -riscc-loop-spill-promotion=false -run-pass=riscc-sreg-allocator \
+# RUN:   -mattr=+rc32 -run-pass=riscc-sreg-allocator \
 # RUN:   -verify-machineinstrs -o - | FileCheck %s
 
+# R2 also holds an unrelated value, so it cannot retain the spill.
 # A hot self-loop has an immutable private spill reloaded several times.  R1
 # is live through the loop but otherwise unused, so the pass can borrow it.
 # The saved R1 slot may itself be promoted by the ordinary S-register pass.
@@ -188,6 +189,8 @@ body: |
   bb.1.loop:
     liveins: $r0, $r1, $r4
     successors: %bb.1.loop(0x7f000000), %bb.2.exit(0x01000000)
+    $r2 = ADD $r0, $r4
+    $r0 = ADD $r2, $r4
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)
     $r3 = ADD $r2, $r4
     $r2 = LD %stack.0, 0 :: (load (s16) from %stack.0)

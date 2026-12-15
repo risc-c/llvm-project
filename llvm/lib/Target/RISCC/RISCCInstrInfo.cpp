@@ -8,9 +8,11 @@
 
 #include "RISCCInstrInfo.h"
 #include "RISCC.h"
+#include "RISCCCallPolicy.h"
 #include "RISCCMachineFunctionInfo.h"
 #include "RISCCMatInt.h"
 #include "RISCCSubtarget.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/CodeGen/MachineConstantPool.h"
 #include "llvm/CodeGen/MachineDominators.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -28,6 +30,7 @@ using namespace llvm;
 
 bool RISCCInstrInfo::verifyInstruction(const MachineInstr &MI,
                                        StringRef &Error) const {
+
   if ((MI.getOpcode() == RISCC::MULHU || MI.getOpcode() == RISCC::MULHU32) &&
       MI.getOperand(0).getReg() == MI.getOperand(1).getReg()) {
     Error = "MULHU requires distinct low/high result registers";
@@ -67,13 +70,6 @@ MachineInstr *RISCCInstrInfo::commuteInstructionImpl(MachineInstr &MI,
   return Result;
 }
 
-static cl::opt<bool> EnableSizeLayout(
-    "riscc-size-layout", cl::Hidden, cl::init(true),
-    cl::desc("Refine size-optimized RISC-C block layout when it saves bytes"));
-static cl::opt<bool> EnableSelectiveRemat(
-    "riscc-selective-remat", cl::Hidden, cl::init(true),
-    cl::desc("Reconstruct cheap RISC-C values with local uses across calls"));
-
 #define GET_INSTRINFO_CTOR_DTOR
 #define GET_INSTRMAP_INFO
 #include "RISCCGenInstrInfo.inc"
@@ -105,7 +101,7 @@ unsigned RISCCInstrInfo::getTailMergeSize(const MachineFunction &MF) const {
 
 bool RISCCInstrInfo::enableSizeAwareBlockPlacement(
     const MachineFunction &MF) const {
-  return EnableSizeLayout && MF.getFunction().hasOptSize();
+  return MF.getFunction().hasOptSize();
 }
 
 bool RISCCInstrInfo::isReMaterializableImpl(const MachineInstr &MI) const {
@@ -113,7 +109,7 @@ bool RISCCInstrInfo::isReMaterializableImpl(const MachineInstr &MI) const {
   if (Opcode != RISCC::LDI16 && Opcode != RISCC::FRAMEADDR &&
       Opcode != RISCC::FRAMEADDR32)
     return TargetInstrInfo::isReMaterializableImpl(MI);
-  if (!EnableSelectiveRemat || !TargetInstrInfo::isReMaterializableImpl(MI))
+  if (!TargetInstrInfo::isReMaterializableImpl(MI))
     return false;
   const MachineFunction &MF = *MI.getMF();
   const MachineRegisterInfo &MRI = MF.getRegInfo();
@@ -135,6 +131,11 @@ bool RISCCInstrInfo::isReMaterializableImpl(const MachineInstr &MI) const {
     uint64_t FrameBound = MFI.estimateStackSize(MF) + 16 * STI.getSlotSize();
     if (Offset < 0 || Offset > 127 || FrameBound > uint64_t(127 - Offset))
       return false;
+    // A folded local address with one use can replace a spill/reload pair
+    // without duplicating code. Speed builds avoid sinking into hot loops.
+    if (FI >= 0 && Offset && MF.getFunction().hasOptSize() &&
+        MRI.hasOneNonDBGUse(Dst))
+      return true;
   }
   // A single same-block use has the definition's execution frequency. Moving
   // its reconstruction past a call never duplicates a two-instruction value
@@ -154,14 +155,26 @@ bool RISCCInstrInfo::isReMaterializableImpl(const MachineInstr &MI) const {
   return false;
 }
 
+static cl::opt<bool> JalzRegions("riscc-jalz-regions", cl::Hidden);
+
+bool llvm::useRISCCJalzRegions(const MachineFunction &MF) {
+  const auto &ST = MF.getSubtarget<RISCCSubtarget>();
+  return JalzRegions && !ST.isNano() && MF.getFunction().hasOptSize();
+}
+
 bool RISCCInstrInfo::isFunctionSafeToOutlineFrom(
     MachineFunction &MF, bool OutlineFromLinkOnceODRs) const {
   const Function &F = MF.getFunction();
-  // Outlined helpers use the existing private S7 link and no frame. IPRA runs
-  // before outlining and would otherwise publish masks missing this clobber.
+  // Only compact regions publish the S7 clobber before IPRA. A planned
+  // entry constrains the address, but user sections must stay isolated.
+  const bool Compact = useRISCCJalzRegions(MF);
+  if (F.hasSection() &&
+      !(Compact && F.hasLocalLinkage() && isRISCCPlannedEntry(F)))
+    return false;
   return !STI.isNano() && F.hasOptSize() && !F.hasOptNone() &&
-         !MF.getTarget().Options.EnableIPRA && !F.hasSection() &&
-         !F.hasFnAttribute("interrupt") && !F.hasPersonalityFn() &&
+         (!MF.getTarget().Options.EnableIPRA || Compact) &&
+         !F.hasFnAttribute(Attribute::Naked) && !F.hasFnAttribute("interrupt") &&
+         !F.hasPersonalityFn() &&
          !F.hasFnAttribute(Attribute::UWTable) &&
          (OutlineFromLinkOnceODRs || !F.hasLinkOnceODRLinkage());
 }
@@ -171,15 +184,51 @@ bool RISCCInstrInfo::shouldOutlineFromFunctionByDefault(
   return MF.getFunction().hasOptSize();
 }
 
+// S7 is reserved, so successor live-ins need not mention it. The generic
+// outliner checks local uses; also follow every path to its first read or
+// overwrite, including backedges and uses as a cached spill register.
+static bool linkLiveOut(const MachineBasicBlock &MBB,
+                        const TargetRegisterInfo &TRI) {
+  if (MBB.getParent()->getRegInfo().use_nodbg_empty(RISCC::S7))
+    return false;
+  SmallVector<const MachineBasicBlock *, 8> Work(MBB.successors());
+  SmallPtrSet<const MachineBasicBlock *, 16> Seen;
+  while (!Work.empty()) {
+    const auto *BB = Work.pop_back_val();
+    if (!Seen.insert(BB).second)
+      continue;
+    bool Killed = false;
+    for (const auto &MI : *BB) {
+      if (MI.isDebugInstr())
+        continue;
+      if (MI.readsRegister(RISCC::S7, &TRI))
+        return true;
+      if (MI.modifiesRegister(RISCC::S7, &TRI)) {
+        Killed = true;
+        break;
+      }
+    }
+    if (!Killed)
+      llvm::append_range(Work, BB->successors());
+  }
+  return false;
+}
+
 bool RISCCInstrInfo::isMBBSafeToOutlineFrom(MachineBasicBlock &MBB,
                                             unsigned &Flags) const {
-  if (!TargetInstrInfo::isMBBSafeToOutlineFrom(MBB, Flags))
+  if (!TargetInstrInfo::isMBBSafeToOutlineFrom(MBB, Flags) ||
+      linkLiveOut(MBB, RI))
     return false;
-  // Calls in tight loops can cost more than the code saving is worth. Leave
-  // loop bodies inline even for size builds.
   MachineDominatorTree MDT(*MBB.getParent());
   MachineLoopInfo MLI(MDT);
-  return !MLI.getLoopFor(&MBB);
+  if (!MLI.getLoopFor(&MBB))
+    return true;
+  if (!useRISCCJalzRegions(*MBB.getParent()))
+    return false;
+  // Bound the two extra transfers relative to useful work in the region:
+  // at most 1/4 at -Oz and 1/8 at -Os. Do not outline short loop tests.
+  Flags = MBB.getParent()->getFunction().hasMinSize() ? 8 : 16;
+  return true;
 }
 
 outliner::InstrType RISCCInstrInfo::getOutliningTypeImpl(
@@ -191,11 +240,20 @@ outliner::InstrType RISCCInstrInfo::getOutliningTypeImpl(
       MI.getFlag(MachineInstr::FrameDestroy) || MI.getOpcode() == RISCC::LDPC ||
       MI.modifiesRegister(STI.getStackPointer(), &RI))
     return outliner::InstrType::Illegal;
-  // Literal calls use R0 as their target and S7 as the link. Neither may be
-  // part of the shared sequence; liveness across it is checked separately.
-  for (MCRegister Reg : {RISCC::R0, RISCC::S7})
-    if (MI.readsRegister(Reg, &RI) || MI.modifiesRegister(Reg, &RI))
+  // Both forms clobber S7. Only a long call needs R0 for its target.
+  auto Touches = [&](MCRegister Reg) {
+    return MI.readsRegister(Reg, &RI) || MI.modifiesRegister(Reg, &RI);
+  };
+  if (Touches(RISCC::S7))
+    return outliner::InstrType::Illegal;
+  if (useRISCCJalzRegions(*MI.getMF())) {
+    if (MI.isPseudo() || llvm::any_of(MI.operands(), [](const auto &MO) {
+          return !MO.isReg() && !MO.isImm();
+        }))
       return outliner::InstrType::Illegal;
+  } else if (Touches(RISCC::R0)) {
+    return outliner::InstrType::Illegal;
+  }
   return outliner::InstrType::Legal;
 }
 
@@ -203,28 +261,39 @@ std::optional<std::unique_ptr<outliner::OutlinedFunction>>
 RISCCInstrInfo::getOutliningCandidateInfo(
     const MachineModuleInfo &, std::vector<outliner::Candidate> &Candidates,
     unsigned MinRepeats) const {
+  // The mode is image-wide. Only non-Nano size functions passed the
+  // function eligibility check, so all candidates use the same call form.
+  const bool Regions = JalzRegions;
   llvm::erase_if(Candidates, [&](auto &C) {
+    if (Regions)
+      return C.getLength() < C.Flags ||
+             C.isAnyUnavailableAcrossOrOutOfSeq({RISCC::S7}, RI);
     return C.isAnyUnavailableAcrossOrOutOfSeq({RISCC::R0, RISCC::S7}, RI);
   });
   if (Candidates.size() < MinRepeats)
     return std::nullopt;
+
   for (auto &C : Candidates) {
     const auto &ST = C.getMF()->getSubtarget<RISCCSubtarget>();
     // RC32 pays for LDPC/JALR, a word, alignment and a dedicated skip. Sharing
     // a literal or linker relaxation may improve this conservative bound.
     unsigned Cost = ST.isRC32() ? 12 : (ST.hasLongJall() ? 4 : 6);
-    C.setCallInfo(0, Cost);
+    C.setCallInfo(Regions, Regions ? 2 : Cost);
   }
   unsigned Bytes = 0;
   for (const MachineInstr &MI : Candidates.front())
     Bytes += getInstSizeInBytes(MI);
-  // RET plus potential alignment at the new function boundary.
-  return std::make_unique<outliner::OutlinedFunction>(Candidates, Bytes, 4, 0);
+  // Compact regions contain only halfwords and use two-byte alignment.
+  // Other helpers may also require padding at the new function boundary.
+  return std::make_unique<outliner::OutlinedFunction>(Candidates, Bytes,
+                                                      Regions ? 2 : 4, Regions);
 }
 
 void RISCCInstrInfo::buildOutlinedFrame(
     MachineBasicBlock &MBB, MachineFunction &MF,
-    const outliner::OutlinedFunction &) const {
+    const outliner::OutlinedFunction &OF) const {
+  if (OF.FrameConstructionID)
+    MF.getFunction().setSection((".text.zentry." + MF.getName()).str());
   MF.getInfo<RISCCMachineFunctionInfo>()->setReturnAddressReg(RISCC::S7);
   MBB.addLiveIn(RISCC::S7);
   BuildMI(MBB, MBB.end(), DebugLoc(), get(RISCC::RET)).addReg(RISCC::S7);
@@ -232,11 +301,13 @@ void RISCCInstrInfo::buildOutlinedFrame(
 
 MachineBasicBlock::iterator RISCCInstrInfo::insertOutlinedCall(
     Module &M, MachineBasicBlock &MBB, MachineBasicBlock::iterator &I,
-    MachineFunction &MF, outliner::Candidate &) const {
+    MachineFunction &MF, outliner::Candidate &C) const {
   const auto &ST = MBB.getParent()->getSubtarget<RISCCSubtarget>();
   unsigned Opcode = ST.isRC32()        ? RISCC::LINK_S7_CALL32_LITERAL
                     : ST.hasLongJall() ? RISCC::LINK_S7_CALL16
                                        : RISCC::LINK_S7_CALL_MIN;
+  if (C.CallConstructionID)
+    Opcode = RISCC::JALZ;
   I = MBB.insert(I, BuildMI(MF, DebugLoc(), get(Opcode))
                         .addGlobalAddress(M.getNamedValue(MF.getName())));
   return I;

@@ -1,9 +1,9 @@
 # REQUIRES: riscc-registered-target
-# RUN: llc -mtriple=riscc -mcpu=full -riscc-affine-values -run-pass=riscc-postra-optimize -verify-machineinstrs %s \
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs %s \
 # RUN:   -o - | FileCheck %s
 # RUN: sed -e 's/\bMOV\b/MOV32/g' -e 's/\bADDI\b/ADDI32/g' -e 's/\bLDI\b/LDI32/g' -e 's/\bST\b/ST32/g' \
 # RUN:   -e 's/\bCALL\b/CALL32/g' -e 's/(s16)/(s32)/g' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 \
-# RUN:   -riscc-affine-values -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s
+# RUN:   -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s
 
 # Affine physical-register updates can be merged when the intermediate value
 # is not observed.  The copy rewrite below preserves an existing destination

@@ -1,11 +1,9 @@
 # REQUIRES: riscc-registered-target
-# RUN: llc -mtriple=riscc-none-elf -mcpu=full -riscc-loop-branch-register -run-pass=riscc-postra-optimize \
+# RUN: llc -mtriple=riscc-none-elf -mcpu=full -run-pass=riscc-postra-optimize \
 # RUN:   -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=RC16
-# RUN: llc -mtriple=riscc-none-elf -mcpu=full -riscc-loop-branch-register=false -run-pass=riscc-postra-optimize \
-# RUN:   -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=OFF
 # RUN: sed -e 's/\bLD\b/LD32/g' -e 's/\bST\b/ST32/g' -e 's/\bADDI\b/ADDI32/g' -e 's/\bADD\b/ADD32/g' \
 # RUN:   -e 's/\bCALL\b/CALL32/g' -e 's/\bMOV\b/MOV32/g' -e 's/(s16)/(s32)/g' %s | llc -x mir -mtriple=riscc-none-elf \
-# RUN:   -mcpu=full -mattr=+rc32 -riscc-loop-branch-register -run-pass=riscc-postra-optimize -verify-machineinstrs \
+# RUN:   -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize -verify-machineinstrs \
 # RUN:   -o - | FileCheck %s --check-prefix=RC32
 
 # A carried branch value normally gets copied to R0 immediately before the
@@ -25,13 +23,6 @@
 # RC16:       ST {{(killed )?}}{{(renamable )?}}$r2, {{(killed )?}}{{(renamable )?}}$r4, 0
 # RC16:       BNEZ %bb.1, implicit {{(killed )?}}$r0
 
-# OFF-LABEL: name: branch_register
-# OFF:       bb.0.entry:
-# OFF-NOT:   COPY
-# OFF:       bb.1.loop:
-# OFF:       renamable $r2 = ADDI {{(killed )?}}renamable $r2, 1
-# OFF:       {{(renamable )?}}$r0 = MOV {{(killed )?}}{{(renamable )?}}$r2
-# OFF:       BNEZ %bb.1, implicit {{(killed )?}}$r0
 
 # RC32-LABEL: name: branch_register
 # RC32:       bb.0.entry:

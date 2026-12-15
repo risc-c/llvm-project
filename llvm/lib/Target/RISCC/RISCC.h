@@ -29,7 +29,9 @@ FunctionPass *createRISCCISelDag(RISCCTargetMachine &, CodeGenOptLevel);
 MCRegister getRISCCMainlineLinkRegister(const Function &);
 unsigned getRISCCArgumentRegisterCount(const Function &,
                                        const RISCCSubtarget &);
-bool enableRISCCEarlyCleanup();
+class MachineFunction;
+void surveyRISCCJalzCalls(MachineFunction &MF);
+bool useRISCCJalzRegions(const MachineFunction &MF);
 void initializeRISCCDAGToDAGISelLegacyPass(PassRegistry &);
 void initializeRISCCAsmPrinterPass(PassRegistry &);
 

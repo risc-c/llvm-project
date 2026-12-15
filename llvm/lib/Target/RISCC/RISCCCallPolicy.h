@@ -12,6 +12,8 @@
 
 namespace llvm {
 bool isRISCCZeroPageFunction(const Function &F);
+bool isRISCCJalzSurvey();
+bool isRISCCPlannedEntry(const Function &F);
 class ModulePass;
 class PassRegistry;
 class RISCCCallPolicyPass : public PassInfoMixin<RISCCCallPolicyPass> {

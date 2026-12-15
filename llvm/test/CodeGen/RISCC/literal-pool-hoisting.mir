@@ -2,74 +2,63 @@
 # RUN: split-file %s %t
 # RUN: %python %t/generate.py > %t/input.mir
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=riscc-constant-islands -verify-machineinstrs \
-# RUN:   %t/input.mir -o - | FileCheck %s --check-prefix=ON
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=riscc-constant-islands \
-# RUN:   -riscc-pack-literal-hoisting=false -verify-machineinstrs %t/input.mir -o - | FileCheck %s --check-prefix=OFF
+# RUN:   %t/input.mir -o - | FileCheck %s --check-prefix=FULL
 # RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -start-before=riscc-constant-islands \
-# RUN:   -riscc-pack-literal-hoisting=true -verify-machineinstrs %t/input.mir -o - | FileCheck %s --check-prefix=ON
+# RUN:   -verify-machineinstrs %t/input.mir -o - | FileCheck %s --check-prefix=FULL
 # RUN: llc -mtriple=riscc -mcpu=sys -mattr=+rc32 -start-before=riscc-constant-islands \
-# RUN:   -riscc-pack-literal-hoisting=true -verify-machineinstrs %t/input.mir -o - | FileCheck %s --check-prefix=ON
+# RUN:   -verify-machineinstrs %t/input.mir -o - | FileCheck %s --check-prefix=FULL
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=riscc-constant-islands \
-# RUN:   -riscc-pack-literal-hoisting=true -verify-machineinstrs -filetype=obj %t/input.mir -o %t/on.o
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=riscc-constant-islands \
-# RUN:   -riscc-pack-literal-hoisting=false -verify-machineinstrs -filetype=obj %t/input.mir -o %t/off.o
-# RUN: llvm-nm -S %t/on.o | FileCheck %s --check-prefix=SIZE-ON
-# RUN: llvm-nm -S %t/off.o | FileCheck %s --check-prefix=SIZE-OFF
+# RUN:   -verify-machineinstrs -filetype=obj %t/input.mir -o %t/full.o
+# RUN: llvm-nm -S %t/full.o | FileCheck %s --check-prefix=SIZE
 # RUN: %python %t/generate.py minsize > %t/minsize.mir
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=riscc-constant-islands -verify-machineinstrs \
-# RUN:   %t/minsize.mir -o - | FileCheck %s --check-prefix=ON
+# RUN:   %t/minsize.mir -o - | FileCheck %s --check-prefix=FULL
 
 # A forward load cannot be delayed: all following instructions use its value.
 # Moving it earlier over independent instructions instead lets its word join
 # the preceding pool. Remove its dedicated forward skip and alignment fill.
-# ON-LABEL: hoist:
-# ON:       [[LEFT:.Ltmp[0-9]+]]:
-# ON-NEXT:  .long 286331153
-# ON-NEXT:  [[RIGHT:.Ltmp[0-9]+]]:
-# ON-NEXT:  .long 572662306
-# ON:       ldpc r1, [[RIGHT]]
-# ON-NOT:   jmp8
-# ON:       ret s3
-# OFF-LABEL: hoist:
-# OFF:       .long 286331153
-# OFF:       ldpc r1,
-# OFF:       jmp8
-# OFF:       .long 572662306
-# SIZE-ON:  00000214 T hoist
-# SIZE-OFF: 00000218 T hoist
+# FULL-LABEL: hoist:
+# FULL:       [[LEFT:.Ltmp[0-9]+]]:
+# FULL-NEXT:  .long 286331153
+# FULL-NEXT:  [[RIGHT:.Ltmp[0-9]+]]:
+# FULL-NEXT:  .long 572662306
+# FULL:       ldpc r1, [[RIGHT]]
+# FULL-NOT:   jmp8
+# FULL:       ret s3
+# SIZE:  00000214 T hoist
 
 # A read of the old destination, ordered memory, or a frame boundary blocks
 # hoisting. Do not turn those cases into a changed schedule or packed pool.
-# ON-LABEL: dependent:
-# ON:       add r2, r2, r1
-# ON-NEXT:  ldpc r1,
-# ON:       jmp8
-# ON:       .long 572662306
-# ON-LABEL: ordered:
-# ON:       st r2, [r3 + 0]
-# ON-NEXT:  ldpc r1,
-# ON:       jmp8
-# ON:       .long 572662306
-# ON-LABEL: frame:
-# ON:       addi r2, 7
-# ON-NEXT:  ldpc r1,
-# ON:       jmp8
-# ON:       .long 572662306
+# FULL-LABEL: dependent:
+# FULL:       add r2, r2, r1
+# FULL-NEXT:  ldpc r1,
+# FULL:       jmp8
+# FULL:       .long 572662306
+# FULL-LABEL: ordered:
+# FULL:       st r2, [r3 + 0]
+# FULL-NEXT:  ldpc r1,
+# FULL:       jmp8
+# FULL:       .long 572662306
+# FULL-LABEL: frame:
+# FULL:       addi r2, 7
+# FULL-NEXT:  ldpc r1,
+# FULL:       jmp8
+# FULL:       .long 572662306
 
 # A small safe motion that does not open a cheaper pool layout must roll back.
-# ON-LABEL: no_gain:
-# ON:       add r2, r2, r1
-# ON-NEXT:  addi r2, 1
-# ON-NEXT:  ldpc r1,
-# ON:       jmp8
-# ON:       .long 572662306
+# FULL-LABEL: no_gain:
+# FULL:       add r2, r2, r1
+# FULL-NEXT:  addi r2, 1
+# FULL-NEXT:  ldpc r1,
+# FULL:       jmp8
+# FULL:       .long 572662306
 
 # The same opportunity is deliberately left alone in speed-optimized code.
-# ON-LABEL: speed:
-# ON:       .long 286331153
-# ON:       ldpc r1,
-# ON:       jmp8
-# ON:       .long 572662306
+# FULL-LABEL: speed:
+# FULL:       .long 286331153
+# FULL:       ldpc r1,
+# FULL:       jmp8
+# FULL:       .long 572662306
 
 #--- generate.py
 import sys

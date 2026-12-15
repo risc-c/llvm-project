@@ -85,7 +85,7 @@ define i32 @callee_saved_tail(i32 %value) {
 define i32 @local_call(i32 %value) {
 ; LONG-LABEL: local_call:
 ; LONG-DAG:   ldpc r0, [[LOCAL:.Ltmp[0-9]+]]
-; SYS-DAG:    .reloc {{.*}}, R_RISCC_RELAX_CALL, [[LOCAL]]
+; LONG-DAG:   .reloc {{.*}}, R_RISCC_RELAX_JALZ, [[LOCAL]]
 ; LONG:       jalr s7, r0
 ; LONG:       [[LOCAL]]:
 ; LONG-NEXT:  .long call_target(local_callee)
@@ -102,6 +102,7 @@ define internal i32 @local_callee(i32 %value) #0 {
 attributes #0 = { noinline }
 
 ; MIN-RELOC-COUNT-5: R_RISCC_CALL_TARGET callee
+; MIN-RELOC: R_RISCC_RELAX_JALZ
 ; MIN-RELOC: R_RISCC_CALL_TARGET local_callee
 ; MIN-RELOC-NOT: R_RISCC_RELAX
 ; SYS-RELOC-DAG: R_RISCC_CALL_TARGET callee
@@ -111,7 +112,7 @@ attributes #0 = { noinline }
 ; SYS-RELOC-DAG: R_RISCC_CALL_TARGET callee
 ; SYS-RELOC-DAG: R_RISCC_CALL_TARGET local_callee
 ; SYS-RELOC-DAG: R_RISCC_RELAX_CALL
-; SYS-RELOC-DAG: R_RISCC_RELAX_CALL
+; SYS-RELOC-DAG: R_RISCC_RELAX_JALZ
 ; SYS-RELOC-DAG: R_RISCC_RELAX_TAIL
 ; SYS-RELOC-DAG: R_RISCC_RELAX_TAIL
 ; SYS-RELOC-DAG: R_RISCC_RELAX_TAIL

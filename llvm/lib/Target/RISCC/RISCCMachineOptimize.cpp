@@ -44,79 +44,6 @@ using namespace llvm;
 STATISTIC(NumConstantBranches, "Number of constant RISC-C branches folded");
 
 namespace {
-static cl::opt<bool> EnableAffineValues(
-    "riscc-affine-values", cl::Hidden, cl::init(true),
-    cl::desc("Reuse related physical-register values on RISC-C"));
-static cl::opt<bool> EnableArgumentWidths(
-    "riscc-argument-widths", cl::Hidden, cl::init(true),
-    cl::desc("Retain RISC-C argument extension facts through machine SSA"));
-static cl::opt<bool> EnableJoinValues(
-    "riscc-join-values", cl::Hidden, cl::init(true),
-    cl::desc("Meet physical-register values at forward CFG joins on RISC-C"));
-static cl::opt<bool> EnableBranchEquality(
-    "riscc-branch-equality", cl::Hidden, cl::init(true),
-    cl::desc(
-        "Infer zero/equality values on forward RISC-C branch edges for size"));
-static cl::opt<bool> EnableConstantBranches(
-    "riscc-constant-branches", cl::Hidden, cl::init(true),
-    cl::desc("Fold RISC-C branches with a proven constant condition"));
-static cl::opt<cl::boolOrDefault> EnableLocalCopies(
-    "riscc-local-copies", cl::Hidden, cl::init(cl::boolOrDefault::BOU_UNSET),
-    cl::desc("Coalesce physical-register copies using bounded local value "
-             "analysis (default: size optimization)"));
-static cl::opt<bool> EnableStackValues(
-    "riscc-stack-values", cl::Hidden, cl::init(true),
-    cl::desc("Reuse available fixed-stack reloads on RISC-C"));
-static cl::opt<bool>
-    EnableInvariantCopies("riscc-invariant-copies", cl::Hidden, cl::init(false),
-                          cl::desc("Experimentally hoist invariant physical "
-                                   "copy/immediate computations on RISC-C"));
-static cl::opt<bool> EnableLoopBranchRegister(
-    "riscc-loop-branch-register", cl::Hidden, cl::init(true),
-    cl::desc("Keep a single-block loop's carried branch value in R0"));
-static cl::opt<bool> EnableLiteralValues(
-    "riscc-literal-values", cl::Hidden, cl::init(true),
-    cl::desc("Reuse physical-register values of immutable literals on RISC-C"));
-static cl::opt<bool> EnableAffineLiterals(
-    "riscc-affine-literals", cl::Hidden, cl::init(true),
-    cl::desc("Form RISC-C literals from nearby available values for size"));
-static cl::opt<bool> EnablePreservedValues(
-    "riscc-preserved-values", cl::Hidden, cl::init(true),
-    cl::desc("Retain physical value relations in call-preserved registers"));
-static cl::opt<bool> EnableBranchCopyPaths(
-    "riscc-branch-copy-paths", cl::Hidden, cl::init(true),
-    cl::desc(
-        "Coalesce a loop branch copy with its successor's register handoff"));
-static cl::opt<bool> EnableConstantSynthesis(
-    "riscc-synthesize-constants", cl::Hidden, cl::init(true),
-    cl::desc("Synthesize unshared RC32 literals with compact instructions"));
-static cl::opt<cl::boolOrDefault> EnableUnusedUpperBits(
-    "riscc-unused-upper-bits", cl::Hidden,
-    cl::init(cl::boolOrDefault::BOU_UNSET),
-    cl::desc("Remove RISC-C normalizations whose upper bits are unused "
-             "(default: wide register masks or size optimization)"));
-static cl::opt<cl::boolOrDefault>
-    EnableFoldAddressOffsets("riscc-fold-address-offsets", cl::Hidden,
-                             cl::init(cl::boolOrDefault::BOU_UNSET),
-                             cl::desc("Fold RISC-C address adjustments through "
-                                      "arithmetic into memory offsets"));
-static cl::opt<bool> EnableLateSignMasks(
-    "riscc-late-sign-mask", cl::Hidden, cl::init(true),
-    cl::desc(
-        "Use dead physical registers to shorten RISC-C sign masks for size"));
-static cl::opt<bool> EnableSignBranchShifts(
-    "riscc-sign-branch-shifts", cl::Hidden, cl::init(true),
-    cl::desc("Remove RISC-C arithmetic shifts used only for a sign branch"));
-
-static bool enableLocalCopies(const MachineFunction &MF) {
-  // Local instruction/latency savings do not predict whole-function fetch
-  // and branch-layout effects. Use reassignment for size by default; speed
-  // experiments still apply the planner's latency and live-out cost checks.
-  return EnableLocalCopies == cl::boolOrDefault::BOU_TRUE ||
-         (EnableLocalCopies == cl::boolOrDefault::BOU_UNSET &&
-          MF.getFunction().hasOptSize());
-}
-
 // A value copied to R0 for a branch may immediately enter another block that
 // copies it again to a dead register. Produce it in R0, and move that existing
 // second copy before its uses. In a two-block loop the old source is redefined
@@ -613,7 +540,7 @@ static bool removeRedundantExtensions(MachineFunction &MF) {
   const unsigned FullWidth = STI.isRC32() ? 32 : 16;
   DenseMap<Register, unsigned> Widths;
   DenseMap<Register, unsigned> UnsignedWidths;
-  if (EnableArgumentWidths) {
+  {
     // Seed only an intact entry COPY's SSA value. Physical argument registers
     // can be redefined, and a removed or replaced live-in may lose this fact.
     const auto &MRI = MF.getRegInfo();
@@ -880,9 +807,7 @@ static bool removeRedundantExtensions(MachineFunction &MF) {
 // Keep the original definition as a COPY, so even a physical input is sampled
 // at the same point; subsequent copy propagation can remove the temporary.
 static bool foldAddressOffsets(MachineFunction &MF) {
-  const bool Default = EnableFoldAddressOffsets == cl::boolOrDefault::BOU_UNSET;
-  if (EnableFoldAddressOffsets == cl::boolOrDefault::BOU_FALSE ||
-      (Default && !MF.getFunction().hasOptSize()) || !MF.getRegInfo().isSSA())
+  if (!MF.getFunction().hasOptSize() || !MF.getRegInfo().isSSA())
     return false;
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
   const auto &TII = *STI.getInstrInfo();
@@ -977,11 +902,9 @@ static bool foldAddressOffsets(MachineFunction &MF) {
           }
         }
       }
-      if (!Safe || Memory.empty())
-        continue;
       // Shared bases amortize the live range across several accesses, even
       // for read-only or write-only trees. Keep isolated accesses scheduled.
-      if (Default && Memory.size() == 1)
+      if (!Safe || Memory.size() < 2)
         continue;
       DenseMap<MachineInstr *, int64_t> NewOffsets;
       for (MachineInstr *MI : Memory) {
@@ -1128,10 +1051,8 @@ static bool upperBitsAreUnused(MachineFunction &MF, MachineInstr &Original,
 }
 
 static bool removeUnusedUpperBits(MachineFunction &MF) {
-  const bool ForSpeed = EnableUnusedUpperBits == cl::boolOrDefault::BOU_UNSET &&
-                        !MF.getFunction().hasOptSize();
-  if (EnableUnusedUpperBits == cl::boolOrDefault::BOU_FALSE ||
-      !MF.getRegInfo().isSSA())
+  const bool ForSpeed = !MF.getFunction().hasOptSize();
+  if (!MF.getRegInfo().isSSA())
     return false;
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
   const auto &TII = *STI.getInstrInfo();
@@ -1329,7 +1250,7 @@ static bool isInvariantImmediate(unsigned Op) {
 // otherwise unchanged throughout the loop. This avoids creating a new live
 // virtual register or asking allocation to speculate about register pressure.
 static bool hoistInvariantCopies(MachineFunction &MF,
-                                 ArrayRef<MachineBasicBlock *> Headers = {}) {
+                                 ArrayRef<MachineBasicBlock *> Headers) {
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
   const MCRegister SP = STI.getStackPointer();
   const auto &TII = *STI.getInstrInfo();
@@ -1340,7 +1261,7 @@ static bool hoistInvariantCopies(MachineFunction &MF,
   bool Changed = false;
   for (MachineLoop *Loop : MLI.getLoopsInPreorder()) {
     MachineBasicBlock *Header = Loop->getHeader();
-    if (!Headers.empty() && !llvm::is_contained(Headers, Header))
+    if (!llvm::is_contained(Headers, Header))
       continue;
     if (llvm::any_of(Loop->blocks(), [](const MachineBasicBlock *BB) {
           return BB->isEHPad() || BB->hasAddressTaken();
@@ -1541,8 +1462,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
   };
   auto EdgeValues = [&](MachineBasicBlock *Pred, MachineBasicBlock *Succ) {
     State Edge = ExitValues.find(Pred)->second;
-    if (!EnableBranchEquality || !MF.getFunction().hasOptSize() ||
-        Pred->succ_size() != 2)
+    if (!MF.getFunction().hasOptSize() || Pred->succ_size() != 2)
       return Edge;
     MachineBasicBlock *True = nullptr, *False = nullptr;
     SmallVector<MachineOperand, 1> Cond;
@@ -1579,8 +1499,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
       V = Fresh();
     // Opaque definitions cannot carry across iterations. A constant can,
     // provided every backedge independently establishes the same value.
-    if (!MBB->pred_empty() && !MBB->isEHPad() && !MBB->hasAddressTaken() &&
-        (MBB->pred_size() == 1 || EnableJoinValues)) {
+    if (!MBB->pred_empty() && !MBB->isEHPad() && !MBB->hasAddressTaken()) {
       bool Known = llvm::all_of(MBB->predecessors(), [&](auto *Pred) {
         return ExitValues.contains(Pred);
       });
@@ -1658,7 +1577,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
       MachineInstr &MI = *I++;
       if (MI.isDebugInstr())
         continue;
-      if (EnablePreservedValues && MI.isCall() && !MI.isInlineAsm() &&
+      if (MI.isCall() && !MI.isInlineAsm() &&
           !MI.getFlag(MachineInstr::FrameSetup) &&
           !MI.getFlag(MachineInstr::FrameDestroy) &&
           llvm::any_of(MI.operands(), [](const MachineOperand &MO) {
@@ -1694,7 +1613,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
       // The copied intermediate value must not be observed. Leave memory
       // instructions in place and preserve the original instruction count
       // unless the MOV can actually be deleted.
-      if (EnableAffineValues && Op == MoveOp && MI.getNumOperands() == 2 &&
+      if (Op == MoveOp && MI.getNumOperands() == 2 &&
           !MI.getOperand(1).isUndef() && !isPhysicalValueBarrier(MI)) {
         Register D = MI.getOperand(0).getReg();
         Register S = MI.getOperand(1).getReg();
@@ -1752,7 +1671,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
       } else if (Op == LoadOp && MI.getNumOperands() == 2) {
         Dst = MI.getOperand(0).getReg();
         Result = PhysicalValue{0, uint32_t(MI.getOperand(1).getImm()) & Mask};
-      } else if (EnableLiteralValues && Op == RISCC::LDPC &&
+      } else if (Op == RISCC::LDPC &&
                  MI.getNumOperands() == 2 && MI.getOperand(1).isCPI() &&
                  MI.getOperand(1).getOffset() == 0 &&
                  !MI.hasOrderedMemoryRef()) {
@@ -1769,7 +1688,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
           Result = It->second;
         }
         IsLiteral = Result.has_value();
-      } else if (EnableLiteralValues && !STI.isRC32() &&
+      } else if (!STI.isRC32() &&
                  (Op == RISCC::LDI16 || Op == RISCC::LUI) &&
                  MI.getNumOperands() == 2 && MI.getOperand(1).isImm()) {
         Dst = MI.getOperand(0).getReg();
@@ -1777,7 +1696,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
         Result =
             PhysicalValue{0, (Op == RISCC::LUI ? Value << 8 : Value) & Mask};
         IsLiteral = true;
-      } else if (EnableStackValues && Op == TII.getNativeOpcode(RISCC::LD) &&
+      } else if (Op == TII.getNativeOpcode(RISCC::LD) &&
                  MI.getNumOperands() == 3 &&
                  MI.getOperand(0).getReg() != SP &&
                  MI.getOperand(1).isReg() && !MI.getOperand(1).isUndef() &&
@@ -1846,7 +1765,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
       // live temporary: the replacement must be a single instruction.
       // Pool users can then disappear even when the constant was originally
       // shared at several sites. The same relation also handles RC16 LDI16.
-      if (EnableAffineLiterals && MF.getFunction().hasOptSize() && IsLiteral &&
+      if (MF.getFunction().hasOptSize() && IsLiteral &&
           Dst != SP && MI.getOpcode() == Op && !MI.isBundled()) {
         bool Replaced = false;
         for (MCPhysReg Reg : *STI.getGPRClass()) {
@@ -1906,12 +1825,11 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
   // Do not mutate the CFG while traversing its original reverse postorder.
   // analyzeBranch guarantees that the exit R0 is also the condition's R0:
   // only an optional unconditional branch can follow the conditional branch.
-  if (EnableConstantBranches)
-    for (MachineBasicBlock &MBB : MF) {
-      auto It = ExitValues.find(&MBB);
-      if (It != ExitValues.end() && It->second[RISCC::R0].Base == 0)
-        Changed |= foldConstantBranch(MBB, It->second[RISCC::R0].Offset, STI);
-    }
+  for (MachineBasicBlock &MBB : MF) {
+    auto It = ExitValues.find(&MBB);
+    if (It != ExitValues.end() && It->second[RISCC::R0].Base == 0)
+      Changed |= foldConstantBranch(MBB, It->second[RISCC::R0].Offset, STI);
+  }
   if (Changed) {
     // Deleting an entry copy/compare can make its destination live across
     // the predecessor edge. Preserve existing live-ins and propagate these
@@ -2004,7 +1922,7 @@ static bool synthesizeUnsharedConstants(MachineFunction &MF) {
 // any shift whose numerical result is still observable on either successor.
 static bool removeSignBranchShifts(MachineFunction &MF) {
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
-  if (!EnableSignBranchShifts || !MF.getFunction().hasOptSize() ||
+  if (!MF.getFunction().hasOptSize() ||
       STI.isNano() ||
       !MF.getProperties().hasProperty(
           MachineFunctionProperties::Property::TracksLiveness))
@@ -2072,7 +1990,7 @@ static bool removeSignBranchShifts(MachineFunction &MF) {
 // non-pristine register may be used.
 static bool optimizeLateSignMasks(MachineFunction &MF) {
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
-  if (!EnableLateSignMasks || !MF.getFunction().hasOptSize() || STI.isNano() ||
+  if (!MF.getFunction().hasOptSize() || STI.isNano() ||
       !MF.getProperties().hasProperty(
           MachineFunctionProperties::Property::TracksLiveness))
     return false;
@@ -3937,23 +3855,79 @@ static bool consumeBeforeSpill(MachineFunction &MF) {
   return Changed;
 }
 
+static cl::opt<bool> FastDSPShifts(
+    "riscc-fast-dsp-shifts", cl::Hidden,
+    cl::desc("Use the two-cycle Fast DSP for iterative left shifts"));
+
+// Fast shifts one bit per clock. Materialize a power of two in the result
+// register, then use the low product. Do this after RA so a temporary never
+// causes a spill. Cached has a barrel shifter; fabric MUL is iterative too.
+static bool useFastDSPShifts(MachineFunction &MF) {
+  const auto &ST = MF.getSubtarget<RISCCSubtarget>();
+  if (!ST.hasMul() || !ST.hasWideShift() || ST.hasVsh())
+    return false;
+  const auto &TII = *ST.getInstrInfo();
+  unsigned Shift = TII.getNativeOpcode(RISCC::SLLI);
+  unsigned Mul = TII.getNativeOpcode(RISCC::MUL);
+  auto Eligible = [Shift](const MachineInstr &MI) {
+    return MI.getOpcode() == Shift && MI.getNumOperands() == 3 &&
+           !MI.getOperand(1).isUndef() && !MI.isBundled() &&
+           !MI.getPreInstrSymbol() && !MI.getPostInstrSymbol() &&
+           !isPhysicalValueBarrier(MI);
+  };
+  bool Changed = false;
+  for (auto &BB : MF) {
+    for (auto I = BB.begin(); I != BB.end();) {
+      MachineInstr &First = *I++;
+      if (!Eligible(First))
+        continue;
+      Register Dst = First.getOperand(0).getReg();
+      if (Dst == First.getOperand(1).getReg() || Dst == ST.getStackPointer())
+        continue;
+      unsigned Bits = First.getOperand(2).getImm();
+      auto End = I;
+      while (End != BB.end() && Eligible(*End) &&
+             End->getOperand(0).getReg() == Dst &&
+             End->getOperand(1).getReg() == Dst) {
+        Bits += End->getOperand(2).getImm();
+        ++End;
+      }
+      // RC32 needs a literal above bit 7. Charge two memory beats and the
+      // load-use delay. Pool alignment and skips can add bytes at size levels.
+      bool Pool = ST.isRC32() && Bits >= 8;
+      if (Bits >= ST.getXLenVT().getSizeInBits() || Bits <= (Pool ? 6u : 3u) ||
+          (MF.getFunction().hasOptSize() && (Pool || End == I)))
+        continue;
+      TII.materializeImmediate(BB, First, First.getDebugLoc(), Dst, 1LL << Bits);
+      BuildMI(BB, First, First.getDebugLoc(), TII.get(Mul))
+          .add(std::prev(End)->getOperand(0))
+          .add(First.getOperand(1))
+          .addReg(Dst, RegState::Kill);
+      BB.erase(First.getIterator(), End);
+      I = End;
+      Changed = true;
+    }
+  }
+  return Changed;
+}
+
 static bool optimizePhysicalRegisters(MachineFunction &MF) {
-  bool Changed = EnableBranchCopyPaths && coalesceLoopBranchCopyPaths(MF);
-  Changed |= EnableLoopBranchRegister && keepLoopBranchValueInR0(MF);
-  Changed |= EnableInvariantCopies && hoistInvariantCopies(MF);
+  bool Changed = coalesceLoopBranchCopyPaths(MF);
+  Changed |= keepLoopBranchValueInR0(MF);
   Changed |= foldLoadHandoffs(MF);
   Changed |= rotateLoopCopies(MF);
   Changed |= sinkLoopInductionSaves(MF);
   Changed |= pipelineLoopSaves(MF);
   Changed |= fillLoopLoadGap(MF);
-  Changed |= enableLocalCopies(MF) && coalesceRISCCLocalCopies(MF);
-  Changed |= EnableAffineValues && foldPhysicalImmediateChains(MF);
+  Changed |= MF.getFunction().hasOptSize() && coalesceRISCCLocalCopies(MF);
+  Changed |= foldPhysicalImmediateChains(MF);
   Changed |= foldR0ImmediateAdds(MF);
   Changed |= foldConditionalImmediateAdds(MF);
   Changed |= removeRepeatedPhysicalValues(MF);
   Changed |= foldRISCCAdds(MF);
   Changed |= optimizeRISCCTransfers(MF);
-  Changed |= EnableConstantSynthesis && synthesizeUnsharedConstants(MF);
+  Changed |= synthesizeUnsharedConstants(MF);
+  Changed |= FastDSPShifts && useFastDSPShifts(MF);
   Changed |= foldReturnTransfers(MF);
   return Changed;
 }
@@ -4183,18 +4157,17 @@ static bool foldPlacedBranches(MachineFunction &MF) {
 }
 
 static bool optimizeLateTransfers(MachineFunction &MF) {
-  bool Changed = enableLocalCopies(MF) && MF.getFunction().hasOptSize() &&
-                 coalesceRISCCLocalCopies(MF);
+  bool Changed = MF.getFunction().hasOptSize() && coalesceRISCCLocalCopies(MF);
   Changed |= removeSignBranchShifts(MF);
   Changed |= optimizeLateSignMasks(MF);
+  Changed |= FastDSPShifts && useFastDSPShifts(MF);
   Changed |= foldReturnTransfers(MF);
   Changed |= keepLoadBaseAtJoin(MF);
   if (!MF.getFunction().hasOptSize() &&
       MF.getProperties().hasProperty(
           MachineFunctionProperties::Property::TracksLiveness)) {
     Changed |= splitPointerUpdates(MF);
-    if (EnableConstantBranches)
-      Changed |= foldPlacedBranches(MF);
+    Changed |= foldPlacedBranches(MF);
   }
   Changed |= foldRISCCResultCopies(MF);
   Changed |= consumeBeforeSpill(MF);
@@ -4213,7 +4186,6 @@ public:
   }
 };
 } // namespace
-bool llvm::enableRISCCConstantBranches() { return EnableConstantBranches; }
 
 char RISCCMachineOptimizeLegacy::ID = 0;
 INITIALIZE_PASS(RISCCMachineOptimizeLegacy, DEBUG_TYPE,

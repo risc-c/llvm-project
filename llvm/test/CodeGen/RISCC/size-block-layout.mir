@@ -3,10 +3,7 @@
 # RUN: %python %t/generate.py 32 optsize fewer_jumps > %t/rc32.mir
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=block-placement -verify-machineinstrs -filetype=obj \
 # RUN:   %t/rc32.mir -o %t/rc32.o
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=block-placement -verify-machineinstrs \
-# RUN:   -riscc-size-layout=false -filetype=obj %t/rc32.mir -o %t/rc32-off.o
 # RUN: llvm-nm -S %t/rc32.o | FileCheck %s --check-prefix=SMALL
-# RUN: llvm-nm -S %t/rc32-off.o | FileCheck %s --check-prefix=ORIGINAL
 # RUN: %python %t/generate.py 16 optsize fewer_jumps > %t/rc16.mir
 # RUN: llc -mtriple=riscc -mcpu=full -start-before=block-placement -verify-machineinstrs -filetype=obj %t/rc16.mir \
 # RUN:   -o %t/rc16.o
@@ -18,31 +15,39 @@
 # RUN: %python %t/generate.py 32 speed fewer_jumps > %t/speed.mir
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=block-placement -verify-machineinstrs -filetype=obj \
 # RUN:   %t/speed.mir -o %t/speed.o
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=block-placement -verify-machineinstrs \
-# RUN:   -riscc-size-layout=false -filetype=obj %t/speed.mir -o %t/speed-off.o
-# RUN: cmp %t/speed.o %t/speed-off.o
+# RUN: llvm-nm -S %t/speed.o | FileCheck %s --check-prefix=SPEED
 # RUN: %python %t/generate.py 32 optsize keep_equal_loop > %t/equal.mir
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=block-placement -verify-machineinstrs -filetype=obj \
 # RUN:   %t/equal.mir -o %t/equal.o
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=block-placement -verify-machineinstrs \
-# RUN:   -riscc-size-layout=false -filetype=obj %t/equal.mir -o %t/equal-off.o
-# RUN: cmp %t/equal.o %t/equal-off.o
+# RUN: llvm-nm -S %t/equal.o | FileCheck %s --check-prefix=EQUAL
 # RUN: %python %t/generate.py 32 optsize uncertain_alignment > %t/aligned.mir
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=block-placement -verify-machineinstrs -filetype=obj \
 # RUN:   %t/aligned.mir -o %t/aligned.o
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=block-placement -verify-machineinstrs \
-# RUN:   -riscc-size-layout=false -filetype=obj %t/aligned.mir -o %t/aligned-off.o
-# RUN: cmp %t/aligned.o %t/aligned-off.o
+# RUN: llvm-nm -S %t/aligned.o | FileCheck %s --check-prefix=ALIGNED
 
 # Refinement starts from ordinary chain placement and removes one jump.
 # Use the same policy for both native widths and for -Os/-Oz.
 # SMALL:    00000014 T fewer_jumps
-# ORIGINAL: 00000016 T fewer_jumps
+# SPEED:    00000006 T fewer_jumps
+# RUN: llvm-objdump -d --no-show-raw-insn %t/rc32.o | FileCheck %s --check-prefix=COMPACT
+# COMPACT-LABEL: <fewer_jumps>:
+# COMPACT-NOT: jmp8
+# COMPACT: ret s3
 # An equally sized alternative for keep_equal_loop adds a frequently executed
 # jump. Keep the ordinary layout, including its loop fall-through. Speed builds
-# must remain entirely unchanged.
+# take the ordinary placement path.
+# EQUAL: 00000024 T keep_equal_loop
+# RUN: llvm-objdump -d --no-show-raw-insn %t/equal.o | FileCheck %s --check-prefix=LOOP
+# LOOP-LABEL: <keep_equal_loop>:
+# LOOP: ldi r0, 4
+# LOOP-NEXT: bnez
+# LOOP-NEXT: {{.*}}ldi r0, 5
 # Do not claim exact padding costs when an internal alignment exceeds the
 # function's guaranteed alignment.
+# ALIGNED: 0000001a T uncertain_alignment
+# RUN: llvm-objdump -d --no-show-raw-insn %t/aligned.o | FileCheck %s --check-prefix=ALIGN
+# ALIGN-LABEL: <uncertain_alignment>:
+# ALIGN: 10: ldi r0, 3
 
 #--- generate.py
 import sys

@@ -1,23 +1,18 @@
 ; REQUIRES: riscc-registered-target
 ; RUN: llc -mtriple=riscc -mcpu=full -verify-machineinstrs %s -o - | FileCheck %s --check-prefixes=ON,CHECK
 ; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -verify-machineinstrs %s -o - | FileCheck %s --check-prefixes=ON,CHECK
-; RUN: llc -enable-new-pm -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-argument-widths -verify-machineinstrs %s -o - \
+; RUN: llc -enable-new-pm -mtriple=riscc -mcpu=full -mattr=+rc32 -verify-machineinstrs %s -o - \
 ; RUN:   | FileCheck %s --check-prefixes=ON,CHECK
-; RUN: llc -mtriple=riscc -mcpu=min -riscc-argument-widths -verify-machineinstrs %s -o - | FileCheck %s \
+; RUN: llc -mtriple=riscc -mcpu=min -verify-machineinstrs %s -o - | FileCheck %s \
 ; RUN:   --check-prefixes=ON,CHECK
-; RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -riscc-argument-widths -verify-machineinstrs %s -o - | FileCheck %s \
+; RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -verify-machineinstrs %s -o - | FileCheck %s \
 ; RUN:   --check-prefixes=ON,CHECK
-; RUN: llc -mtriple=riscc -mcpu=sys -riscc-argument-widths -verify-machineinstrs %s -o - | FileCheck %s \
+; RUN: llc -mtriple=riscc -mcpu=sys -verify-machineinstrs %s -o - | FileCheck %s \
 ; RUN:   --check-prefixes=ON,CHECK
-; RUN: llc -mtriple=riscc -mcpu=sys -mattr=+rc32 -riscc-argument-widths -verify-machineinstrs %s -o - | FileCheck %s \
+; RUN: llc -mtriple=riscc -mcpu=sys -mattr=+rc32 -verify-machineinstrs %s -o - | FileCheck %s \
 ; RUN:   --check-prefixes=ON,CHECK
-; RUN: llc -mtriple=riscc -mcpu=nano -riscc-argument-widths -verify-machineinstrs %s -o - | FileCheck %s \
+; RUN: llc -mtriple=riscc -mcpu=nano -verify-machineinstrs %s -o - | FileCheck %s \
 ; RUN:   --check-prefixes=ON,CHECK
-; RUN: llc -mtriple=riscc -mcpu=full -riscc-argument-widths=false -verify-machineinstrs %s -o - | FileCheck %s \
-; RUN:   --check-prefixes=OFF,CHECK
-; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-argument-widths=false -verify-machineinstrs %s -o - | \
-; RUN:   FileCheck %s --check-prefixes=OFF,CHECK
-
 ; The ABI normalizes the entry value. Right shifts and bounded XORs preserve
 ; that property around the loop; the machine SSA analysis must retain it.
 define signext i8 @signed_input(i8 signext %start, i16 %count) optsize {
@@ -26,9 +21,6 @@ define signext i8 @signed_input(i8 signext %start, i16 %count) optsize {
 ; ON: srai
 ; ON-NOT: andi
 ; ON: {{ret s3|jalr r0, r7}}
-; OFF-LABEL: signed_input:
-; OFF: andi {{r[0-6]}}, 255
-; OFF: srai
 entry:
   br label %loop
 loop:
@@ -64,8 +56,6 @@ define zeroext i8 @extended_input(i8 zeroext %start, i16 %count) optsize {
 ; ON-LABEL: extended_input:
 ; ON-NOT: andi
 ; ON: {{ret s3|jalr r0, r7}}
-; OFF-LABEL: extended_input:
-; OFF: andi {{r[0-6]}}, 255
 entry:
   br label %loop
 loop:

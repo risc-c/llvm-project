@@ -1,12 +1,10 @@
 ; REQUIRES: riscc-registered-target
-; RUN: llc -mtriple=riscc -mcpu=min -mattr=+jalz -verify-machineinstrs < %s | FileCheck %s
-; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32,+jalz -verify-machineinstrs < %s | FileCheck %s
-; RUN: llc -mtriple=riscc -mcpu=nano -mattr=+jalz -verify-machineinstrs < %s | FileCheck %s --check-prefix=NANO
-; RUN: llc -mtriple=riscc -mcpu=nano -mattr=-jalz -verify-machineinstrs < %s | FileCheck %s --check-prefix=NANO-OFF
-; RUN: llc -mtriple=riscc -mcpu=nano -mattr=+jalz -stop-after=finalize-isel -verify-machineinstrs < %s | FileCheck %s --check-prefix=NANO-MIR
-; RUN: llc -mtriple=riscc -mcpu=min -mattr=+jalz -stop-after=finalize-isel -verify-machineinstrs < %s | FileCheck %s --check-prefix=MAIN-MIR
-; RUN: llc -mtriple=riscc -mcpu=full -verify-machineinstrs < %s | FileCheck %s --check-prefix=OFF
-; RUN: llc -mtriple=riscc -mcpu=sys -mattr=+rc32,+jalz -filetype=obj -o - < %s | llvm-readobj -r - | FileCheck %s --check-prefix=REL
+; RUN: llc -mtriple=riscc -mcpu=min -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=riscc -mcpu=nano -verify-machineinstrs < %s | FileCheck %s --check-prefix=NANO
+; RUN: llc -mtriple=riscc -mcpu=nano -stop-after=finalize-isel -verify-machineinstrs < %s | FileCheck %s --check-prefix=NANO-MIR
+; RUN: llc -mtriple=riscc -mcpu=min -stop-after=finalize-isel -verify-machineinstrs < %s | FileCheck %s --check-prefix=MAIN-MIR
+; RUN: llc -mtriple=riscc -mcpu=sys -mattr=+rc32 -filetype=obj -o - < %s | llvm-readobj -r - | FileCheck %s --check-prefix=REL
 ;
 ; CHECK-LABEL: caller:
 ; CHECK: jalz near
@@ -24,15 +22,8 @@
 ; NANO-NOT: jalz
 ; NANO-LABEL: public_caller:
 ; NANO: jalz public_near
-; NANO-OFF-LABEL: caller:
-; NANO-OFF-NOT: jalz
-; NANO-OFF: ldi16 r0, near
-; NANO-OFF-NEXT: jalr r7, r0
 ; NANO-MIR: JALZ_NANO @near, {{.*}}implicit-def {{(dead )?}}$r7
 ; MAIN-MIR: JALZ @near, {{.*}}implicit-def {{(dead )?}}$s7
-; OFF-LABEL: caller:
-; OFF-NOT: jalz
-; OFF: jall s7, near
 ; REL: R_RISCC_JALZ8 .text.jalz.lib 0x0
 ; REL-NOT: R_RISCC_JALZ8
 

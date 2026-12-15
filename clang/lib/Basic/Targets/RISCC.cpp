@@ -58,7 +58,7 @@ bool RISCCTargetInfo::setCPU(StringRef Name) {
 
 bool RISCCTargetInfo::hasFeature(StringRef Feature) const {
   return llvm::StringSwitch<bool>(Feature)
-      .Case("riscc", true)
+      .Cases({"riscc", "jalz"}, true)
       .Case("rc32", IsRC32)
       .Case("nano", CPU == "nano")
       .Case("min", CPU == "min")
@@ -67,7 +67,6 @@ bool RISCCTargetInfo::hasFeature(StringRef Feature) const {
       .Case("mulhu", HasMulhu)
       .Case("adds", HasAdds)
       .Case("vsh", HasVsh)
-      .Case("jalz", HasJalz)
       .Case("iflush", HasIFLUSH)
       .Cases({"sys", "system", "jal16"}, CPU == "sys" || CPU == "full")
       .Cases({"wide-shift", "wide-shifts"}, CPU == "full")
@@ -92,7 +91,6 @@ bool RISCCTargetInfo::handleTargetFeatures(std::vector<std::string> &Features,
   HasMulhu = false;
   HasAdds = false;
   HasVsh = false;
-  HasJalz = false;
   HasIFLUSH = false;
   bool HasSys = CPU == "sys" || CPU == "full";
   IsRC32 = false;
@@ -113,10 +111,6 @@ bool RISCCTargetInfo::handleTargetFeatures(std::vector<std::string> &Features,
       HasVsh = true;
     else if (Feature == "-vsh")
       HasVsh = false;
-    else if (Feature == "+jalz")
-      HasJalz = true;
-    else if (Feature == "-jalz")
-      HasJalz = false;
     else if (Feature == "+iflush")
       HasIFLUSH = true;
     else if (Feature == "-iflush")
@@ -195,6 +189,5 @@ void RISCCTargetInfo::getTargetDefines(const LangOptions &Opts,
     Builder.defineMacro("__RISCC_ADDS__");
   if (HasVsh)
     Builder.defineMacro("__RISCC_VSH__");
-  if (HasJalz)
-    Builder.defineMacro("__RISCC_JALZ__");
+  Builder.defineMacro("__RISCC_JALZ__");
 }

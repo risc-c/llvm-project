@@ -1,7 +1,7 @@
 # REQUIRES: riscc-registered-target
-# RUN: llc -mtriple=riscc-none-elf -mcpu=full -riscc-shrink-wrap=true -run-pass=shrink-wrap -verify-machineinstrs %s \
+# RUN: llc -mtriple=riscc-none-elf -mcpu=full -run-pass=shrink-wrap -verify-machineinstrs %s \
 # RUN:   -o - | FileCheck %s
-# RUN: llc -mtriple=riscc-none-elf -mcpu=full -riscc-shrink-wrap=true -run-pass=shrink-wrap,prolog-epilog \
+# RUN: llc -mtriple=riscc-none-elf -mcpu=full -run-pass=shrink-wrap,prolog-epilog \
 # RUN:   -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=PEI
 
 # A call block with R0 live-in is not a legal target-specific save point.  The

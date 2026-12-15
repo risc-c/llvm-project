@@ -1,18 +1,16 @@
 # REQUIRES: riscc-registered-target
 # RUN: split-file %s %t
 # RUN: %python %t/input.py > %t/input.mir
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=riscc-constant-islands -riscc-pack-literal-motion \
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=riscc-constant-islands \
 # RUN:   -verify-machineinstrs %t/input.mir -o - | FileCheck %s --check-prefix=ON
 # RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -start-before=riscc-constant-islands -verify-machineinstrs \
 # RUN:   %t/input.mir -o - | FileCheck %s --check-prefix=ON
 # RUN: llc -mtriple=riscc -mcpu=sys -mattr=+rc32 -start-before=riscc-constant-islands -verify-machineinstrs \
 # RUN:   %t/input.mir -o - | FileCheck %s --check-prefix=ON
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=riscc-constant-islands \
-# RUN:   -riscc-pack-literal-motion=false -verify-machineinstrs %t/input.mir -o - | FileCheck %s --check-prefix=OFF
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=riscc-constant-islands -riscc-pack-literal-motion \
 # RUN:   -verify-machineinstrs -filetype=obj %t/input.mir -o %t/output.o
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=riscc-constant-islands \
-# RUN:   -stop-after=riscc-constant-islands -riscc-pack-literal-motion -verify-machineinstrs %t/input.mir -o - | \
+# RUN:   -stop-after=riscc-constant-islands -verify-machineinstrs %t/input.mir -o - | \
 # RUN:   FileCheck %s --check-prefix=LIVE
 
 # Independent arithmetic can precede a delayed literal load so its word fits
@@ -23,10 +21,6 @@
 # ON-NOT:   jmp8
 # ON:       ret s3
 # ON:       .long 286331153
-# OFF-LABEL: sink:
-# OFF:      ldpc r1,
-# OFF:      jmp8
-# OFF:      .long 286331153
 
 # Real register dependencies cannot move ahead of their defining load.
 # ON-LABEL: dependent:
@@ -49,10 +43,6 @@
 # ON-NOT:   jmp8
 # ON:       ret s3
 # ON:       .long 286331153
-# OFF-LABEL: joint:
-# OFF:      ldpc r1,
-# OFF-NEXT: ldpc r2,
-# OFF:      jmp8
 
 # Distinct words in the same island can be delayed together as well. The gain
 # is removal of a dedicated skip, not duplicate-value coalescing.
@@ -64,10 +54,6 @@
 # ON:       ret s3
 # ON:       .long 286331153
 # ON:       .long 572662306
-# OFF-LABEL: joint_distinct:
-# OFF:      ldpc r1,
-# OFF-NEXT: ldpc r2,
-# OFF:      jmp8
 
 # An ordered memory access also blocks motion of multiple roots.
 # ON-LABEL: joint_ordered:

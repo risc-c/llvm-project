@@ -1,0 +1,85 @@
+# REQUIRES: riscc-registered-target
+# RUN: split-file %s %t
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -riscc-fast-dsp-shifts -verify-machineinstrs %t/rc16.mir -o - | FileCheck %s --check-prefix=RC16
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize -riscc-fast-dsp-shifts -verify-machineinstrs %t/rc32.mir -o - | FileCheck %s --check-prefix=RC32
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs %t/rc16.mir -o - | FileCheck %s --check-prefix=OFF
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+vsh -riscc-fast-dsp-shifts -run-pass=riscc-postra-optimize -verify-machineinstrs %t/rc16.mir -o - | FileCheck %s --check-prefix=OFF
+
+#--- rc16.mir
+--- |
+  define void @chain() optsize { ret void }
+  define void @in_place() { ret void }
+  define void @live_scratch() { ret void }
+...
+---
+name: chain
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $s3, $r1, $r2
+    ; OFF-LABEL: name: chain
+    ; OFF-NOT: MUL
+    ; RC16-LABEL: name: chain
+    ; RC16: $r3 = LUI 8
+    ; RC16-NEXT: $r3 = MUL {{.*}}$r2, killed $r3
+    ; RC16-NEXT: $r1 = SLLI {{.*}}$r1, 7
+    $r3 = SLLI $r2, 8
+    $r3 = SLLI $r3, 3
+    $r1 = SLLI $r1, 7
+    RETS implicit $s3, implicit $r1, implicit $r3
+...
+---
+name: in_place
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $s3, $r2
+    ; RC16-LABEL: name: in_place
+    ; RC16: $r2 = SLLI {{.*}}$r2, 6
+    ; RC16-NEXT: $r1 = LDI 32
+    ; RC16-NEXT: $r1 = MUL {{.*}}$r2, killed $r1
+    $r2 = SLLI $r2, 6
+    $r1 = SLLI $r2, 5
+    RETS implicit $s3, implicit $r2, implicit $r1
+...
+---
+name: live_scratch
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $s3, $r0, $r1
+    ; RC16-LABEL: name: live_scratch
+    ; RC16: $r1 = SLLI {{.*}}$r1, 5
+    $r1 = SLLI $r1, 5
+    RETS implicit $s3, implicit $r1, implicit $r0
+...
+#--- rc32.mir
+--- |
+  define void @literal() { ret void }
+  define void @small() minsize optsize { ret void }
+...
+---
+name: literal
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $s3, $r2
+    ; RC32-LABEL: name: literal
+    ; RC32: $r1 = LDPC %const.0
+    ; RC32-NEXT: $r1 = MUL32 {{.*}}$r2, killed $r1
+    $r1 = SLLI32 $r2, 8
+    $r1 = SLLI32 $r1, 7
+    RETS implicit $s3, implicit $r1
+...
+---
+name: small
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $s3, $r2
+    ; RC32-LABEL: name: small
+    ; RC32-NOT: MUL32
+    $r1 = SLLI32 $r2, 8
+    $r1 = SLLI32 $r1, 7
+    RETS implicit $s3, implicit $r1
+...

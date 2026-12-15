@@ -682,6 +682,18 @@ let Predicates = [NoNanoPred], isReturn = 1, isTerminator = 1,
 def RET_REG : Pseudo<(outs), (ins GPR:$ra)> {
   let Size = 2;
 }
+
+// PUSH saves the incoming link in R0 along with R4-R6. POP returns directly
+// through that saved address, not the new S7 link written by JALZ.
+let Predicates = [NoNanoPred], Size = 2, isCodeGenOnly = 1,
+    hasSideEffects = 1 in {
+  let Uses = [R0, R4, R5, R6, R7], Defs = [R7, S7], mayStore = 1, mayLoad = 0 in
+  def JALZ_PUSH : Pseudo<(outs), (ins)>;
+  let Uses = [R7], Defs = [R0, R4, R5, R6, R7, S7], mayLoad = 1, mayStore = 0,
+      isReturn = 1, isTerminator = 1, isBarrier = 1 in
+  def JALZ_POP : Pseudo<(outs), (ins)>;
+}
+
 let Predicates = [IsNanoPred], isReturn = 1, isTerminator = 1,
     isBarrier = 1 in
 def RET_NANO : Pseudo<(outs), (ins GPR:$ra), [(RISCCret GPR:$ra)]> {

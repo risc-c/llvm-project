@@ -67,10 +67,23 @@ private:
     bool preserveLayout;
     bool valid = true;
     bool relaxed = false;
+    bool compact = false;
+    unsigned run = 0; // Nonzero for compact candidates between word pools.
   };
 
   mutable SmallVector<CallRelaxation, 0> callRelaxations;
   mutable bool relaxationInitialized = false;
+  mutable bool hasJall = false;
+  struct DirectCall {
+    InputSection *sec;
+    size_t marker, operand;
+    bool split;
+    bool compact = false;
+  };
+  mutable SmallVector<DirectCall, 0> directCalls;
+  void readDirectCall(InputSection &sec, size_t index) const;
+  bool orderCallees() const;
+  void selectCompactCalls(int pass) const;
 
   struct LiteralWord {
     uint64_t offset; // Original offset in the input section.
@@ -257,6 +270,7 @@ RelExpr RISCC::getRelExpr(RelType type, const Symbol &s,
     return R_TPREL;
   case R_RISCC_PCREL8_WORD:
     return R_PC;
+  case R_RISCC_RELAX_JALZ:
   case R_RISCC_RELAX_CALL:
   case R_RISCC_RELAX_TAIL:
   case R_RISCC_RELAX_LITERAL:
@@ -362,30 +376,97 @@ void RISCC::validateOutput() const {
              << utohexstr(codeLimit) << ")";
 }
 
+// RC16 Sys/Full use JALL S7; Min and Nano materialize the address in R0.
+// Only compiler-marked transfers permit deleting bytes, never a coincidental
+// instruction sequence in assembly. The marker names the same target.
+void RISCC::readDirectCall(InputSection &sec, size_t index) const {
+  auto rels = sec.relocs();
+  const Relocation &marker = rels[index];
+  uint64_t off = marker.offset;
+  if (sec.addralign > 2 || (off & 1) || off > sec.size || sec.size - off < 4)
+    return;
+  const uint8_t *p = sec.content().data() + off;
+  bool split = read16le(p) == 0x8100;
+  if (split ? (sec.size - off < 6 || read16le(p + 2) != 0x8500 ||
+               read16le(p + 4) != 0xf8f9)
+            : read16le(p) != 0x3834)
+    return;
+  size_t first = index;
+  while (first && rels[first - 1].offset == off)
+    --first;
+  size_t end = first + (split ? 3 : 2);
+  if (hasOverlappingRelocation(rels.take_front(first), off, nullptr) ||
+      end > rels.size() ||
+      (end < rels.size() && rels[end].offset < off + (split ? 6 : 4)))
+    return;
+  size_t operand = first + (index == first);
+  InputSection *target;
+  uint64_t entry;
+  if (!getInputSectionOffset(marker, target, entry) || !target->relaxAux ||
+      entry >= target->size || (entry & 1) || marker.addend)
+    return;
+  auto matches = [&](size_t i, RelType type, uint64_t offset) {
+    const Relocation &r = rels[i];
+    InputSection *dest;
+    uint64_t value;
+    return r.type == type && r.offset == offset &&
+           getInputSectionOffset(r, dest, value) && dest == target &&
+           value == entry;
+  };
+  if (split ? matches(operand, R_RISCC_HI8, off) &&
+                  matches(first + 2, R_RISCC_LO8, off + 2)
+            : matches(operand, R_RISCC_CODE16, off + 2))
+    directCalls.push_back({&sec, index, operand, split});
+}
+
 void RISCC::initRelaxation() const {
   initSymbolAnchors(ctx);
   relaxationInitialized = true;
 
   uint32_t flags = calcEFlags();
   uint32_t profile = flags & EF_RISCC_PROFILE_MASK;
-  bool supportsRelaxation =
-      (flags & EF_RISCC_RC32) &&
-      (profile == EF_RISCC_PROFILE_SYS || profile == EF_RISCC_PROFILE_FULL);
+  hasJall = (flags & EF_RISCC_RC32) && (profile == EF_RISCC_PROFILE_SYS ||
+                                        profile == EF_RISCC_PROFILE_FULL);
   bool preserveFunctionLayout = hasAddressMetadata();
 
   SmallVector<InputSection *, 0> storage;
+  unsigned run = 0;
   for (OutputSection *osec : ctx.outputSections) {
     if (!(osec->flags & SHF_EXECINSTR))
       continue;
     for (InputSection *sec : getInputSections(*osec, storage)) {
-      if (!sec->relaxAux)
+      if (!sec->relaxAux || sec->type != SHT_PROGBITS)
         continue;
       MutableArrayRef<Relocation> rels = sec->relocs();
+      // Even unmarked constants (including speed builds) must stay aligned.
+      // Use the actual LDPC destinations, not just shareable pool markers.
+      SmallVector<uint64_t> words;
+      if ((flags & EF_RISCC_RC32) && !preserveFunctionLayout) {
+        for (const Relocation &r : rels) {
+          if (r.type != R_RISCC_PCREL8_WORD ||
+              !isLDPC(read16le(sec->content().data() + r.offset)))
+            continue;
+          InputSection *owner;
+          uint64_t word;
+          if (getInputSectionOffset(r, owner, word) && owner == sec)
+            words.push_back(word);
+        }
+        llvm::sort(words);
+      }
+      ++run;
+      auto nextWord = words.begin();
       for (auto [callIndex, call] : llvm::enumerate(rels)) {
-        if (call.type != R_RISCC_RELAX_CALL && call.type != R_RISCC_RELAX_TAIL)
+        bool compact = call.type == R_RISCC_RELAX_JALZ;
+        if (compact && !(flags & EF_RISCC_RC32)) {
+          if (!preserveFunctionLayout)
+            readDirectCall(*sec, callIndex);
+          continue;
+        }
+        if (!compact && call.type != R_RISCC_RELAX_CALL &&
+            call.type != R_RISCC_RELAX_TAIL)
           continue;
 
-        if (!supportsRelaxation) {
+        if (!compact && !hasJall) {
           Err(ctx) << sec->getLocation(call.offset)
                    << ": RISC-C call relaxation requires RC32 Sys or Full";
           continue;
@@ -411,6 +492,11 @@ void RISCC::initRelaxation() const {
           continue;
         }
 
+        if (callIndex && rels[callIndex - 1].offset == call.offset &&
+            rels[callIndex - 1].expr == R_RELAX_HINT) {
+          Err(ctx) << sec->getLocation(call.offset) << ": duplicate RISC-C relaxation marker";
+          continue;
+        }
         if ((call.offset & 1) || sec->size < 4 || call.offset > sec->size - 4) {
           Err(ctx) << sec->getLocation(call.offset)
                    << ": relaxable RISC-C call has an invalid instruction "
@@ -427,7 +513,7 @@ void RISCC::initRelaxation() const {
         unsigned scratch = (load >> 11) & 7;
         if (!isLDPC(load) || (transfer & ~0x3f00) != 0xc0f9 ||
             ((transfer >> 8) & 7) != scratch || scratch == 7 ||
-            (!isTail && scratch != 0) ||
+            (!isTail && scratch != 0) || (compact && transfer != 0xf8f9) ||
             isTail != (call.type == R_RISCC_RELAX_TAIL)) {
           Err(ctx) << sec->getLocation(call.offset)
                    << ": RISC-C relaxation marker is not attached to the "
@@ -505,6 +591,13 @@ void RISCC::initRelaxation() const {
              call.type == R_RISCC_RELAX_TAIL,
              preserveFunctionLayout &&
                  isInsideFunction(*literalSec, literalOffset)});
+        if (compact && !preserveFunctionLayout) {
+          while (nextWord != words.end() && *nextWord < call.offset) {
+            ++nextWord;
+            ++run;
+          }
+          callRelaxations.back().run = run;
+        }
       }
     }
   }
@@ -877,7 +970,7 @@ void RISCC::shareLiteralsAcrossSections() const {
     SmallVector<unsigned, 0> pools;
     SmallVector<LiteralRef, 0> candidates;
     DenseMap<std::pair<InputSection *, uint64_t>, LiteralRef> wordAt;
-    SmallVector<uint64_t, 0> removed;
+    SmallVector<uint64_t, 0> removed, halfwords;
     uint64_t end = 0;
     for (InputSection *sec : sections) {
       uint64_t start = alignTo(end, sec->addralign);
@@ -905,6 +998,11 @@ void RISCC::shareLiteralsAcrossSections() const {
       return;
     llvm::sort(removed);
     removed.erase(std::unique(removed.begin(), removed.end()), removed.end());
+    for (const CallRelaxation &c : callRelaxations)
+      if (c.compact && starts.contains(c.callSec))
+        halfwords.push_back(starts.lookup(c.callSec) +
+                            c.callSec->relocs()[c.callRelocIndex].offset);
+    llvm::sort(halfwords);
     auto slotOf = [&](LiteralRef ref) {
       const LiteralSection &pool = literalSections[ref.section];
       return starts.lookup(pool.sec) + pool.slots[ref.word];
@@ -923,9 +1021,10 @@ void RISCC::shareLiteralsAcrossSections() const {
       return r.type == s.type && r.expr == s.expr && r.sym == s.sym &&
              r.addend == s.addend;
     };
-    auto position = [](ArrayRef<uint64_t> deletions, uint64_t offset) {
+    auto position = [&](ArrayRef<uint64_t> deletions, uint64_t offset) {
       return int64_t(offset) -
-             4 * (llvm::lower_bound(deletions, offset) - deletions.begin());
+             4 * (llvm::lower_bound(deletions, offset) - deletions.begin()) -
+             2 * (llvm::lower_bound(halfwords, offset) - halfwords.begin());
     };
     while (true) {
       bool accepted = false;
@@ -1086,7 +1185,11 @@ bool RISCC::relaxSection(InputSection &sec) const {
   aux.writes.clear();
   for (const CallRelaxation &call : callRelaxations)
     if (call.valid && call.relaxed && call.callSec == &sec)
-      aux.relocTypes[call.callRelocIndex] = R_RISCC_JALL21;
+      aux.relocTypes[call.callRelocIndex] =
+          call.compact ? R_RISCC_JALZ8 : R_RISCC_JALL21;
+  for (const auto &c : directCalls)
+    if (c.sec == &sec && c.compact)
+      aux.relocTypes[c.marker] = R_RISCC_JALZ8;
 
   auto deleteLiteral = [&](size_t index) {
     for (const LiteralSection &pool : literalSections)
@@ -1114,6 +1217,11 @@ bool RISCC::relaxSection(InputSection &sec) const {
   for (auto [i, rel] : llvm::enumerate(rels)) {
     uint32_t &current = aux.relocDeltas[i];
     uint32_t remove = deleteLiteral(i) ? 4 : 0;
+    if (aux.relocTypes[i] == R_RISCC_JALZ8) {
+      bool split = !(ctx.arg.eflags & EF_RISCC_RC32) &&
+                   read16le(sec.content().data() + rel.offset) == 0x8100;
+      remove = split ? 4 : 2;
+    }
 
     for (; !anchors.empty() && anchors.front().offset <= rel.offset;
          anchors = anchors.drop_front()) {
@@ -1154,12 +1262,135 @@ uint32_t RISCC::droppedBefore(const InputSection &sec, uint64_t offset) const {
   return delta;
 }
 
+// The script designates one reorderable input group after startup and all
+// fixed entries. Rank live function sections by calls per byte, reserving
+// the final slot for the most-called body (only its entry needs to fit).
+bool RISCC::orderCallees() const {
+  DenseMap<InputSection *, unsigned> uses;
+  auto count = [&](const Relocation &r, unsigned calls) {
+    InputSection *sec;
+    uint64_t offset;
+    // A section can be one rung of a fall-through chain. Only move a
+    // complete, independently sized function, never an entry label.
+    if (getInputSectionOffset(r, sec, offset) && !offset && sec->size &&
+        r.sym->isFunc() && cast<Defined>(r.sym)->size == sec->size &&
+        sec->name.starts_with(".text.") && sec->addralign <= 4)
+      uses[sec] += calls;
+  };
+  for (const DirectCall &c : directCalls)
+    count(c.sec->relocs()[c.marker], 1);
+  // Only charge RC32 pairs that are profitable even when no other callee
+  // fits. Moving a function can cost one shared literal, so require a
+  // saving larger than that word before disturbing its layout.
+  DenseSet<std::pair<unsigned, InputSection *>> odd;
+  for (const CallRelaxation &c : callRelaxations) {
+    if (!c.valid || !c.run)
+      continue;
+    const auto &r = c.literalSec->relocs()[c.literalRelocIndex];
+    InputSection *dest;
+    uint64_t off;
+    if (!getInputSectionOffset(r, dest, off) || off)
+      continue;
+    if (!odd.insert({c.run, dest}).second) {
+      odd.erase({c.run, dest});
+      count(r, 2);
+    }
+  }
+  if (uses.empty())
+    return false;
+  for (OutputSection *os : ctx.outputSections) {
+    bool candidates = false;
+    for (SectionCommand *cmd : os->commands) {
+      if (auto *a = dyn_cast<SymbolAssignment>(cmd)) {
+        candidates = a->name == "__riscc_jalz_candidates";
+        continue;
+      }
+      auto *group = dyn_cast<InputSectionDescription>(cmd);
+      if (!candidates || !group)
+        continue;
+      if (group->sections.empty())
+        return false;
+      auto &sections = group->sections;
+      uint64_t start = sections.front()->getVA();
+      if (start > 510)
+        return false;
+      unsigned minimum = (ctx.arg.eflags & EF_RISCC_RC32) ? 4 : 1;
+      SmallVector<InputSection *> choices;
+      for (InputSection *s : sections)
+        if (uses.lookup(s) >= minimum)
+          choices.push_back(s);
+      if (choices.empty() || llvm::all_of(choices, [](InputSection *s) {
+            return s->getVA() <= 510;
+          }))
+        return false;
+      auto last = llvm::max_element(choices, [&](auto *a, auto *b) {
+        return std::pair(uses.lookup(a), a->size) <
+               std::pair(uses.lookup(b), b->size);
+      });
+      InputSection *final = *last;
+      choices.erase(last);
+      llvm::stable_sort(choices, [&](auto *a, auto *b) {
+        return uses.lookup(a) * b->size > uses.lookup(b) * a->size;
+      });
+      DenseMap<InputSection *, unsigned> rank;
+      for (auto *s : choices) {
+        uint64_t end = alignTo(start, s->addralign) + s->size;
+        if (alignTo(end, final->addralign) <= 510) {
+          rank.try_emplace(s, rank.size());
+          start = end;
+        }
+      }
+      rank.try_emplace(final, rank.size());
+      llvm::stable_sort(sections, [&](auto *a, auto *b) {
+        return rank.lookup_or(a, ~0u) < rank.lookup_or(b, ~0u);
+      });
+      return true;
+    }
+  }
+  return false;
+}
+
+void RISCC::selectCompactCalls(int pass) const {
+  for (DirectCall &c : directCalls) {
+    const auto &r = c.sec->relocs()[c.marker];
+    InputSection *target;
+    uint64_t offset;
+    c.compact = (pass < 4 || c.compact) &&
+                getInputSectionOffset(r, target, offset) && target->relaxAux &&
+                target->getVA() + offset <= 510 && !(offset & 1);
+  }
+
+  // RC32: delete halfwords in pairs within one run of code. All literal
+  // slots and subsequent section alignment then stay word aligned. A lone
+  // call keeps the ordinary JALL (or the full-range pair on Min).
+  CallRelaxation *pending = nullptr;
+  for (CallRelaxation &c : callRelaxations) {
+    if (!c.valid || !c.compact || !c.relaxed || !c.run) {
+      c.compact = false;
+      continue;
+    }
+    if (!pending || pending->run != c.run) {
+      c.compact = false;
+      pending = &c;
+      continue;
+    }
+    pending->compact = c.compact = true;
+    pending = nullptr;
+  }
+  if (!hasJall)
+    for (auto &c : callRelaxations)
+      c.relaxed = c.compact;
+}
+
 bool RISCC::relaxOnce(int pass) const {
   if (!ctx.arg.relax)
     return false;
   llvm::TimeTraceScope timeScope("RISC-C relaxOnce");
-  if (pass == 0)
+  if (pass == 0) {
     initRelaxation();
+    if (orderCallees())
+      return true;
+  }
 
   for (CallRelaxation &call : callRelaxations) {
     if (!call.valid) {
@@ -1171,11 +1402,13 @@ bool RISCC::relaxOnce(int pass) const {
                              droppedBefore(*call.targetSec, call.targetOffset)
                        : call.target->getVA(ctx, call.targetAddend);
     bool candidate = !(target & 1) && target <= 0x1fffff;
+    call.compact = (pass < 4 || call.compact) && target <= 510;
     // After four passes, only undo relaxations so linker-script expressions
     // cannot make section sizes oscillate.
     if (pass < 4 || call.relaxed)
       call.relaxed = candidate;
   }
+  selectCompactCalls(pass);
   relaxLiterals();
 
   SmallVector<InputSection *, 0> storage;
@@ -1235,6 +1468,23 @@ void RISCC::finalizeRelax(int passes) const {
     }
   }
 
+  for (const DirectCall &c : directCalls) {
+    if (!c.compact)
+      continue;
+    auto rels = c.sec->relocs();
+    Relocation &marker = rels[c.marker];
+    marker.expr = R_ABS;
+    marker.type = R_RISCC_JALZ8;
+    auto discard = [&](Relocation &r) {
+      r.type = R_RISCC_NONE;
+      r.expr = R_RELAX_HINT;
+      r.offset = marker.offset;
+    };
+    discard(rels[c.operand]);
+    if (c.split)
+      discard(rels[std::max(c.marker, c.operand) + 1]);
+  }
+
   SmallVector<InputSection *, 0> storage;
   for (OutputSection *osec : ctx.outputSections) {
     if (!(osec->flags & SHF_EXECINSTR))
@@ -1264,7 +1514,11 @@ void RISCC::finalizeRelax(int passes) const {
         p += copy;
 
         uint32_t keep = 0;
-        if (rewrite) {
+        if (aux.relocTypes[i] == R_RISCC_JALZ8) {
+          write16le(p, 0xbf00);
+          keep = 2;
+          p += keep;
+        } else if (rewrite) {
           uint16_t link = read16le(old.data() + rel.offset + 2) & 0x3800;
           write32le(p, 0x00000034 | link);
           keep = 4;
@@ -1303,10 +1557,15 @@ void RISCC::finalizeRelax(int passes) const {
     load.addend = 0;
 
     call.expr = R_ABS;
-    call.type = R_RISCC_JALL21;
+    call.type = relax.compact ? R_RISCC_JALZ8 : R_RISCC_JALL21;
     call.sym = relax.target;
     call.addend = finalTargetAddends[index];
 
+    if (!hasJall && llvm::any_of(callRelaxations, [&](const auto &other) {
+          return other.literalSec == relax.literalSec &&
+                 other.literalRelocIndex == relax.literalRelocIndex && !other.relaxed;
+        }))
+      continue;
     Relocation &literal = relax.literalSec->relocs()[relax.literalRelocIndex];
     literal.expr = R_RELAX_HINT;
     literal.type = R_RISCC_NONE;
@@ -1315,8 +1574,8 @@ void RISCC::finalizeRelax(int passes) const {
   finalizeLiterals();
 
   // A nearby tail transfer needs no link write. Keep its unused second
-  // halfword: shrinking by two would disturb RC32 literal alignment and
-  // assembler-resolved RC16 branches. All buffers below were copied above.
+  // halfword: unlike marked calls, these transfers carry no permission to
+  // change layout. All buffers below were copied above.
   const uint64_t codeLimit =
       calcEFlags() & EF_RISCC_RC32 ? 0x1'0000'0000ULL : 0x10000;
   for (OutputSection *osec : ctx.outputSections) {
@@ -1441,6 +1700,7 @@ void RISCC::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     *loc = static_cast<uint8_t>((encoded << 1) | (encoded >> 7));
     break;
   }
+  case R_RISCC_RELAX_JALZ:
   case R_RISCC_RELAX_CALL:
   case R_RISCC_RELAX_TAIL:
   case R_RISCC_RELAX_LITERAL:

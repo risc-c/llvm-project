@@ -6154,10 +6154,6 @@ def mvsh : Flag<["-"], "mvsh">, Group<m_Group>,
   HelpText<"Enable RISC-C variable shifts">;
 def mno_vsh : Flag<["-"], "mno-vsh">, Group<m_Group>,
   HelpText<"Disable RISC-C variable shifts">;
-def mjalz : Flag<["-"], "mjalz">, Group<m_Group>,
-  HelpText<"Enable RISC-C zero-page calls">;
-def mno_jalz : Flag<["-"], "mno-jalz">, Group<m_Group>,
-  HelpText<"Disable RISC-C zero-page calls">;
 def mmdu : Flag<["-"], "mmdu">, Group<m_Group>,
   HelpText<"Enable the RISC-C multiply-divide extension">;
 def mno_mdu : Flag<["-"], "mno-mdu">, Group<m_Group>,

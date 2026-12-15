@@ -24,7 +24,6 @@
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineLoopInfo.h"
 #include "llvm/MC/MCContext.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <algorithm>
@@ -37,22 +36,6 @@ using namespace llvm;
 #define DEBUG_TYPE "riscc-constant-islands"
 
 namespace {
-static cl::opt<bool> EnableSharedLiterals(
-    "riscc-share-literals", cl::Hidden, cl::init(true),
-    cl::desc("Merge reachable duplicate RISC-C literal words for size"));
-static cl::opt<bool> EnablePackedLiterals(
-    "riscc-pack-literals", cl::Hidden, cl::init(true),
-    cl::desc(
-        "Pack RISC-C literal pools for size, including padding and skips"));
-static cl::opt<bool> EnableEvacuatedLiterals(
-    "riscc-evacuate-literals", cl::Hidden, cl::init(true),
-    cl::desc("Try evacuating literal pools into two reachable gaps"));
-static cl::opt<bool> EnableLiteralMotion(
-    "riscc-pack-literal-motion", cl::Hidden, cl::init(true),
-    cl::desc("Try local scheduling to remove RISC-C literal-pool skips"));
-static cl::opt<bool> EnableLiteralHoisting(
-    "riscc-pack-literal-hoisting", cl::Hidden, cl::init(true),
-    cl::desc("Try earlier loads when packing RISC-C literal pools"));
 
 // Late copy and return cleanup can leave a block containing just a jump.
 // Thread explicit predecessors only when deleting it preserves every compact
@@ -457,6 +440,60 @@ class RISCCConstantIslands {
         return std::nullopt;
     }
     return Pool;
+  }
+
+  // Relaxation can leave identical far jumps on either side of a block
+  // whose conditional skips the second jump. Branch back to the first one
+  // instead, before pool placement obscures the destination and adds gaps.
+  bool shareFarJumps() {
+    if (!MF->getFunction().hasOptSize())
+      return false;
+    bool Changed = false;
+    for (MachineBasicBlock &Stub : make_early_inc_range(*MF)) {
+      if (Stub.size() != 2 || Stub.front().getOpcode() != RISCC::LDPC_BRANCH ||
+          (Stub.back().getOpcode() != RISCC::JALR &&
+           Stub.back().getOpcode() != RISCC::JALR_NANO) ||
+          Stub.pred_size() != 1 || Stub.succ_size() != 1 ||
+          Stub.hasAddressTaken() || Stub.isEHPad() || Stub.isBeginSection() ||
+          Stub.isEndSection())
+        continue;
+      auto *Head = Stub.getPrevNode();
+      auto *Next = Stub.getNextNode();
+      if (!Head || !Next || Head != *Stub.pred_begin() ||
+          Head->succ_size() != 2 || Head->getAlignment() > Align(2) ||
+          !Head->sameSection(&Stub) || !Head->sameSection(Next))
+        continue;
+      auto *Shared = Head->getPrevNode();
+      auto Branch = Head->getFirstTerminator();
+      if (!Shared || Shared == &MF->front() || Shared->size() != 2 ||
+          Shared->isEHPad() || !Head->sameSection(Shared) ||
+          Shared->succ_size() != 1 ||
+          *Shared->succ_begin() != *Stub.succ_begin() ||
+          !Shared->front().isIdenticalTo(Stub.front()) ||
+          !Shared->back().isIdenticalTo(Stub.back()) || Branch == Head->end() ||
+          !Branch->isConditionalBranch() || std::next(Branch) != Head->end() ||
+          TII.getBranchDestBlock(*Branch) != Next ||
+          llvm::any_of(*Head, [](const MachineInstr &MI) {
+            return MI.isCFIInstruction() || MI.isInlineAsm() || MI.isBundle();
+          }))
+        continue;
+
+      int64_t Span = TII.getInstSizeInBytes(Shared->front()) +
+                     TII.getInstSizeInBytes(Shared->back());
+      for (const MachineInstr &MI : make_range(Head->begin(), Branch))
+        Span += TII.getInstSizeInBytes(MI);
+      if (!TII.isBranchOffsetInRange(Branch->getOpcode(), -Span))
+        continue;
+      Branch->setDesc(TII.get(TII.getOppositeBranchOpcode(Branch->getOpcode())));
+      Branch->getOperand(0).setMBB(Shared);
+      Head->replaceSuccessor(&Stub, Shared);
+      Stub.removeSuccessor(*Stub.succ_begin());
+      Stub.eraseFromParent();
+      Changed = true;
+    }
+    if (Changed)
+      MF->RenumberBlocks();
+    return Changed;
   }
 
   void planLiteralPools() {
@@ -971,7 +1008,7 @@ class RISCCConstantIslands {
   bool packReachablePools() {
     // Static bytes and skip counts are a size model, not an estimate of
     // instruction-cache or branch-prediction cost for speed-optimized code.
-    if (!EnablePackedLiterals || !MF->getFunction().hasOptSize())
+    if (!MF->getFunction().hasOptSize())
       return false;
     unsigned Bytes = computeOffsets();
     if (!ExactLayout)
@@ -1102,8 +1139,7 @@ class RISCCConstantIslands {
                   UnsharedPlacement.Words.push_back(&MI);
             }
             PoolPacking Candidate = Unshared;
-            if (EnableSharedLiterals)
-              CoalesceWords(Candidate, Candidate.Placements.front().Words);
+            CoalesceWords(Candidate, Candidate.Placements.front().Words);
             if (!checkPacking(Candidate, Layout, Bytes)) {
               if (RequireSharing || Candidate.Redirects.empty())
                 return;
@@ -1159,7 +1195,7 @@ class RISCCConstantIslands {
           // Two copies can have a common reachable interval even though neither
           // current address lies in it. Moving just that group permits sharing
           // without dragging along other words that pin the original pools.
-          if (Second && EnableSharedLiterals)
+          if (Second)
             for (MachineInstr &A : *First) {
               unsigned Value = EntryValues.lookup(&A);
               if (!Shareable[Value])
@@ -1175,7 +1211,7 @@ class RISCCConstantIslands {
       // of sites only after the cheaper one-site search has stopped. For each
       // division of slot counts the exact layout is known before assigning
       // words: checkPacking schedules all words across both sets of slots.
-      if (!Best && EnableEvacuatedLiterals) {
+      if (!Best) {
         SmallVector<PoolPacking::Placement, 16> Sites;
         for (MachineBasicBlock *Island : Islands)
           Sites.push_back({Island, nullptr, {}});
@@ -1231,8 +1267,6 @@ class RISCCConstantIslands {
                   }))
                 continue;
               for (bool Share : {true, false}) {
-                if (Share && !EnableSharedLiterals)
-                  continue;
                 PoolPacking Template = Base;
                 SmallVector<MachineInstr *, 16> Kept = Words;
                 if (Share) {
@@ -1282,8 +1316,7 @@ class RISCCConstantIslands {
   // then let the full packing checks decide whether that opens a cheaper
   // layout. Never retain a schedule change without a packing gain.
   bool moveLiteralsForPacking() {
-    if (!EnableLiteralMotion || !EnablePackedLiterals ||
-        !MF->getFunction().hasOptSize())
+    if (!MF->getFunction().hasOptSize())
       return false;
     const auto &TRI = *MF->getSubtarget<RISCCSubtarget>().getRegisterInfo();
     auto Schedulable = [](const MachineInstr &MI) {
@@ -1395,8 +1428,7 @@ class RISCCConstantIslands {
         RestoreOrder();
         return false;
       };
-      if (TrySinking(false) || TrySinking(true) ||
-          (EnableLiteralHoisting && TryHoisting()))
+      if (TrySinking(false) || TrySinking(true) || TryHoisting())
         Changed = true;
     }
     computeOffsets();
@@ -1408,7 +1440,7 @@ class RISCCConstantIslands {
   // received a new copy. Merge those copies after branch relaxation, checking
   // the entire prospective layout (including alignment and island skips).
   bool mergeReachableEntries() {
-    if (!EnableSharedLiterals || !MF->getFunction().hasOptSize())
+    if (!MF->getFunction().hasOptSize())
       return false;
     computeOffsets();
     if (!ExactLayout)
@@ -1536,10 +1568,12 @@ public:
       : MF(&MF), TII(*MF.getSubtarget<RISCCSubtarget>().getInstrInfo()) {}
 
   bool run() {
+    surveyRISCCJalzCalls(*MF);
     bool Changed = removeForwardingBlocks(*MF);
     Changed |= shortenExitBranches(*MF);
     if (!MF->getSubtarget<RISCCSubtarget>().isRC32())
       return Changed;
+    Changed |= shareFarJumps();
     // Direct-call symbols remain visible to IPRA until this final pass.
     for (MachineBasicBlock &MBB : *MF)
       for (MachineInstr &MI : MBB) {

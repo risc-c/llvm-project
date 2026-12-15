@@ -2,44 +2,22 @@
 # RUN: split-file %s %t
 # RUN: %python %t/generate.py 16 > %t/rc16.mir
 # RUN: %python %t/generate.py 32 > %t/rc32.mir
-# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-machine-optimize -riscc-fold-address-offsets \
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-machine-optimize \
 # RUN:   -verify-machineinstrs %t/rc16.mir -o - | FileCheck %s
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize -riscc-fold-address-offsets \
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize \
 # RUN:   -verify-machineinstrs %t/rc32.mir -o - | FileCheck %s
-# RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -run-pass=riscc-machine-optimize -riscc-fold-address-offsets \
+# RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -run-pass=riscc-machine-optimize \
 # RUN:   -verify-machineinstrs %t/rc32.mir -o - | FileCheck %s
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize -verify-machineinstrs %t/rc32.mir \
-# RUN:   -o - | FileCheck %s --check-prefix=OFF
 
-# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-machine-optimize -verify-machineinstrs %t/rc16.mir \
-# RUN:   -o - | FileCheck %s --check-prefix=DEFAULT
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize -verify-machineinstrs %t/rc32.mir \
-# RUN:   -o - | FileCheck %s --check-prefix=DEFAULT
-# DEFAULT-LABEL: name: direct
-# DEFAULT: ADDI{{(32)?}} %0, 4
-# DEFAULT-LABEL: name: multi_memory
-# DEFAULT: %2:{{gpr(32)?}} = COPY %0
-# DEFAULT: LD{{(32)?}} %2, 4
-# DEFAULT: ST{{(32)?}} %3, %2, 8
-# DEFAULT-LABEL: name: read_only
-# DEFAULT: %2:{{gpr(32)?}} = COPY %0
-# DEFAULT: LD{{(32)?}} %2, -4
-# DEFAULT: LD{{(32)?}} %2, 16
-# DEFAULT-LABEL: name: write_only
-# DEFAULT: %2:{{gpr(32)?}} = COPY %0
-# DEFAULT: ST{{(32)?}} %1, %2, 4
-# DEFAULT: ST{{(32)?}} %1, %2, 12
-
-# Fold the contribution of an address adjustment, not the full arithmetic
-# expression. Native loads and stores retain their order and actual address.
+# A single memory access is not enough to amortize the live range.
 # CHECK-LABEL: name: direct
-# CHECK: %2:{{gpr(32)?}} = COPY %0
-# CHECK: LD{{(32)?}} %2, 12
-# OFF-LABEL: name: direct
-# OFF: ADDI32 %0, 4
-# OFF: LD32 %2, 8
+# CHECK: ADDI{{(32)?}} %0, 4
+# CHECK: LD{{(32)?}} %2, 8
+
+# Shared bases fold through arithmetic without changing the address.
 # CHECK-LABEL: name: add_chain
 # CHECK: %2:{{gpr(32)?}} = COPY %0
+# CHECK: ST{{(32)?}} %1, %2, 4
 # CHECK-NOT: nuw
 # CHECK-NOT: nsw
 # CHECK: %3:{{gpr(32)?}} = ADD{{(32)?}} %2, %1
@@ -58,6 +36,14 @@
 # CHECK: %2:{{gpr(32)?}} = COPY %0
 # CHECK: LD{{(32)?}} %2, 4
 # CHECK: ST{{(32)?}} %3, %2, 8
+# CHECK-LABEL: name: read_only
+# CHECK: %2:{{gpr(32)?}} = COPY %0
+# CHECK: LD{{(32)?}} %2, -4
+# CHECK: LD{{(32)?}} %2, 16
+# CHECK-LABEL: name: write_only
+# CHECK: %2:{{gpr(32)?}} = COPY %0
+# CHECK: ST{{(32)?}} %1, %2, 4
+# CHECK: ST{{(32)?}} %1, %2, 12
 # CHECK-LABEL: name: negative_offset
 # CHECK: %2:{{gpr(32)?}} = COPY %0
 # CHECK: LD{{(32)?}} %2, 0
@@ -113,19 +99,20 @@ def emit(name, lines):
 head = ['bb.0:', '  liveins: $r1, $r2, $s3',
         '  %0:RC = COPY $r1', '  %1:RC = COPY $r2']
 root = '  %2:RC = ADDISUFFIX %0, 4'
+store = '  STSUFFIX %1, %2, 0'
 ret = ['  $r1 = COPY %3', '  RETS implicit $s3, implicit $r1']
 emit('direct', head + [root, '  %3:RC = LDSUFFIX %2, 8'] + ret)
-emit('add_chain', head + [root, '  %3:RC = nuw nsw ADDSUFFIX %2, %1',
+emit('add_chain', head + [root, store, '  %3:RC = nuw nsw ADDSUFFIX %2, %1',
      '  %4:RC = LDSUFFIX %3, 8', '  $r1 = COPY %4',
      '  RETS implicit $s3, implicit $r1'])
-emit('shifted_index', head + [root, '  %3:RC = SLLISUFFIX %2, 2',
+emit('shifted_index', head + [root, store, '  %3:RC = SLLISUFFIX %2, 2',
      '  %4:RC = ADDSUFFIX %3, %1', '  %5:RC = LDSUFFIX %4, -4',
      '  $r1 = COPY %5', '  RETS implicit $s3, implicit $r1'])
-emit('reconverge', head + [root, '  %3:RC = ADDSUFFIX %2, %1',
+emit('reconverge', head + [root, store, '  %3:RC = ADDSUFFIX %2, %1',
      '  %4:RC = SLLISUFFIX %2, 2', '  %5:RC = ADDSUFFIX %3, %4',
      '  %6:RC = LDSUFFIX %5, 4', '  $r1 = COPY %6',
      '  RETS implicit $s3, implicit $r1'])
-emit('subtract', head + [root, '  %3:RC = SUBSUFFIX %1, %2',
+emit('subtract', head + [root, store, '  %3:RC = SUBSUFFIX %1, %2',
      '  %4:RC = LDSUFFIX %3, 0', '  $r1 = COPY %4',
      '  RETS implicit $s3, implicit $r1'])
 emit('multi_memory', head + [root, '  %3:RC = LDSUFFIX %2, 0',
@@ -135,36 +122,36 @@ emit('read_only', head + [root, '  %3:RC = LDSUFFIX %2, -8',
      '  $r1 = COPY %5', '  RETS implicit $s3, implicit $r1'])
 emit('write_only', head + [root, '  STSUFFIX %1, %2, 0',
      '  STSUFFIX %1, %2, 8', '  RETS implicit $s3'])
-emit('negative_offset', head + ['  %2:RC = ADDISUFFIX %0, -4',
+emit('negative_offset', head + ['  %2:RC = ADDISUFFIX %0, -4', store,
      '  %3:RC = LDSUFFIX %2, 4'] + ret)
-emit('cancelling_paths', head + [root, '  %3:RC = ADDSUFFIX %2, %1',
+emit('cancelling_paths', head + [root, store, '  %3:RC = ADDSUFFIX %2, %1',
      '  %4:RC = SLLISUFFIX %2, 1', '  %5:RC = SUBSUFFIX %4, %2',
      '  %6:RC = SUBSUFFIX %3, %5', '  %7:RC = LDSUFFIX %6, 0',
      '  $r1 = COPY %7', '  RETS implicit $s3, implicit $r1'])
-emit('discarded_offset', head + [root,
+emit('discarded_offset', head + [root, store,
      f'  %3:RC = SLLISUFFIX %2, {width}', '  %4:RC = LDSUFFIX %3, 0',
      '  $r1 = COPY %4', '  RETS implicit $s3, implicit $r1'])
-emit('captured_physical_input', head + ['  %2:RC = ADDISUFFIX $r1, 4',
+emit('captured_physical_input', head + ['  %2:RC = ADDISUFFIX $r1, 4', store,
      '  $r1 = LDISUFFIX 9', '  %3:RC = LDSUFFIX %2, 0'] + ret)
 emit('mixed_ranges', head + [root, '  %3:RC = LDSUFFIX %2, 0',
      f'  %4:RC = LDSUFFIX %2, {63 * (width // 8)}',
      '  %5:RC = ADDSUFFIX %3, %4', '  $r1 = COPY %5',
      '  RETS implicit $s3, implicit $r1'])
-emit('changed_data', head + [root, '  STSUFFIX %2, %2, 0',
+emit('changed_data', head + [root, store, '  STSUFFIX %2, %2, 0',
      '  RETS implicit $s3'])
-emit('byte_address', head + [root, '  %3:RC = LDBSUFFIX %2'] + ret)
-emit('mixed_return', head + [root, '  %3:RC = LDSUFFIX %2, 0',
+emit('byte_address', head + [root, store, '  %3:RC = LDBSUFFIX %2'] + ret)
+emit('mixed_return', head + [root, store, '  %3:RC = LDSUFFIX %2, 0',
      '  $r1 = COPY %2', '  RETS implicit $s3, implicit $r1'])
-emit('out_of_range', head + [root,
+emit('out_of_range', head + [root, store,
      f'  %3:RC = LDSUFFIX %2, {63 * (width // 8)}'] + ret)
-emit('misaligned', head + ['  %2:RC = ADDISUFFIX %0, 1',
+emit('misaligned', head + ['  %2:RC = ADDISUFFIX %0, 1', store,
      '  %3:RC = LDSUFFIX %2, 0'] + ret)
-emit('right_shift', head + [root, '  %3:RC = SRLISUFFIX %2, 1',
+emit('right_shift', head + [root, store, '  %3:RC = SRLISUFFIX %2, 1',
      '  %4:RC = LDSUFFIX %3, 0', '  $r1 = COPY %4',
      '  RETS implicit $s3, implicit $r1'])
-emit('undef_input', head + ['  %2:RC = ADDISUFFIX undef %0, 4',
+emit('undef_input', head + ['  %2:RC = ADDISUFFIX undef %0, 4', store,
      '  %3:RC = LDSUFFIX %2, 0'] + ret)
-emit('undef_user', head + [root, '  %3:RC = ADDSUFFIX undef %2, %1',
+emit('undef_user', head + [root, store, '  %3:RC = ADDSUFFIX undef %2, %1',
      '  %4:RC = LDSUFFIX %3, 0', '  $r1 = COPY %4',
      '  RETS implicit $s3, implicit $r1'])
 emit('phi_cycle', head[:1] + ['  successors: %bb.1'] + head[1:] + [root,

@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "RISCCFrameLowering.h"
+#include "RISCCCallPolicy.h"
 #include "RISCCInstrInfo.h"
 #include "RISCCMachineFunctionInfo.h"
 #include "RISCCSubtarget.h"
@@ -18,15 +19,83 @@
 #include "llvm/IR/Function.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/CGPassBuilderOption.h"
 #include "llvm/Target/TargetMachine.h"
 #include <algorithm>
+#include <optional>
 
 using namespace llvm;
 
-static cl::opt<bool> EnableShrinkWrap(
-    "riscc-shrink-wrap", cl::Hidden, cl::init(true),
-    cl::desc("Shrink wrap RISC-C functions with dedicated return blocks"));
+static cl::list<std::string> JalzStack("riscc-jalz-stack", cl::Hidden);
+
+// The helpers own the entire ABI save area and return through the saved link.
+static bool canUseJalzFrame(const MachineFunction &MF,
+                            ArrayRef<CalleeSavedInfo> CSI) {
+  const auto &ST = MF.getSubtarget<RISCCSubtarget>();
+  const auto &Frame = MF.getFrameInfo();
+  const Function &F = MF.getFunction();
+  if (CSI.size() != 3 || CSI[0].getReg() != RISCC::R4 ||
+      CSI[1].getReg() != RISCC::R5 || CSI[2].getReg() != RISCC::R6 ||
+      !F.hasOptSize() || F.hasOptNone() || F.hasFnAttribute(Attribute::Hot) ||
+      (F.hasAddressTaken() && !F.hasMinSize()) ||
+      F.hasFnAttribute("interrupt") || F.hasFnAttribute(Attribute::Naked) ||
+      F.hasFnAttribute(Attribute::UWTable) || F.hasPersonalityFn() ||
+      F.hasFnAttribute(Attribute::NoReturn) || Frame.hasTailCall() ||
+      Frame.hasVarSizedObjects() || !Frame.getSavePoints().empty() ||
+      Frame.getMaxAlign() > ST.getStackAlignment() ||
+      MF.front().isLiveIn(RISCC::R0) || !MF.front().pred_empty())
+    return false;
+  for (int I = Frame.getObjectIndexBegin(); I < 0; ++I)
+    if (!Frame.isDeadObjectIndex(I) && Frame.getObjectOffset(I) < 0)
+      return false;
+
+  Register Link = MF.getInfo<RISCCMachineFunctionInfo>()->getReturnAddressReg();
+  if ((Link != RISCC::S7 && Link != RISCC::S3) ||
+      (Link != RISCC::S7 && MF.front().isLiveIn(RISCC::S7)))
+    return false;
+  const auto *TRI = ST.getRegisterInfo();
+  unsigned Ret = Link == RISCC::S7 ? RISCC::LINK_S7_RET : RISCC::RETS;
+  // A leaf can acquire its first S7 call when the machine outliner runs.
+  bool HasReturn = false;
+  for (const auto &BB : MF) {
+    if (BB.isEHPad() || BB.isEHFuncletEntry() || BB.hasAddressTaken())
+      return false;
+    for (const auto &MI : BB) {
+      if (MI.isInlineAsm() || MI.isCFIInstruction() || MI.isBundled())
+        return false;
+
+      if (!MI.isReturn())
+        continue;
+      // PEI restores at the first terminator. POP must replace that terminator.
+      if (MI.getOpcode() != Ret || !BB.succ_empty() || &MI != &BB.back() ||
+          &MI != &*BB.getFirstTerminator() || !MI.readsRegister(Link, TRI) ||
+          MI.readsRegister(RISCC::R0, TRI) ||
+          (Link != RISCC::S7 && MI.readsRegister(RISCC::S7, TRI)))
+        return false;
+      HasReturn = true;
+    }
+  }
+  return HasReturn;
+}
+
+// PEI has now assigned offsets. Both ends must agree on the exact helper
+// layout and on the single ADDI needed for any remaining local storage.
+static std::optional<int64_t> jalzLocalSize(const MachineFrameInfo &Frame,
+                                            int LR, unsigned Slot) {
+  const unsigned Window = 4 * Slot;
+  if (Frame.getStackSize() < Window || Frame.getStackSize() - Window > 127)
+    return std::nullopt;
+  int64_t Offset = -int64_t(Slot);
+  if (Frame.getObjectOffset(LR) != Offset)
+    return std::nullopt;
+  for (const auto &CS : Frame.getCalleeSavedInfo()) {
+    Offset -= Slot;
+    if (Frame.getObjectOffset(CS.getFrameIdx()) != Offset)
+      return std::nullopt;
+  }
+  return Frame.getStackSize() - Window;
+}
 
 RISCCFrameLowering::RISCCFrameLowering(const RISCCSubtarget &STI)
     : TargetFrameLowering(StackGrowsDown, STI.getStackAlignment(), 0,
@@ -48,7 +117,7 @@ bool RISCCFrameLowering::enableShrinkWrapping(const MachineFunction &MF) const {
   const Function &F = MF.getFunction();
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   const TargetMachine &TM = MF.getTarget();
-  if (!EnableShrinkWrap || STI.isNano() || F.hasOptNone() ||
+  if (STI.isNano() || F.hasOptNone() ||
       F.hasFnAttribute("interrupt") || F.hasFnAttribute(Attribute::UWTable) ||
       F.hasPersonalityFn() || MFI.hasVarSizedObjects() ||
       MFI.getMaxAlign() > getStackAlign() ||
@@ -119,10 +188,26 @@ void RISCCFrameLowering::emitPrologue(MachineFunction &MF,
   uint64_t Size = MF.getFrameInfo().getStackSize();
   if (!STI.isRC32() && Size > 0xffff)
     report_fatal_error("RISC-C stack frame exceeds the 16-bit address space");
-  adjustSP(MBB, I, DL, STI, -int64_t(Size), MachineInstr::FrameSetup);
-
   const auto &FuncInfo = *MF.getInfo<RISCCMachineFunctionInfo>();
   int FI = FuncInfo.getLRSpillFI();
+  if (FuncInfo.hasJalzFrame()) {
+    const auto &Frame = MF.getFrameInfo();
+    if (auto Local = jalzLocalSize(Frame, FI, STI.getSlotSize())) {
+      BuildMI(MBB, I, DL, TII.get(RISCC::MFS), RISCC::R0)
+          .addReg(FuncInfo.getReturnAddressReg())
+          .setMIFlag(MachineInstr::FrameSetup);
+      BuildMI(MBB, I, DL, TII.get(RISCC::JALZ_PUSH))
+          .setMIFlag(MachineInstr::FrameSetup);
+      adjustSP(MBB, I, DL, STI, -*Local, MachineInstr::FrameSetup);
+      return;
+    }
+    // PEI deferred the saves. Fall back to inline code for an unsuitable
+    // layout.
+    for (const auto &CS : Frame.getCalleeSavedInfo())
+      spillCalleeSavedRegister(MBB, I, CS, &TII, STI.getRegisterInfo());
+    I = MBB.begin();
+  }
+  adjustSP(MBB, I, DL, STI, -int64_t(Size), MachineInstr::FrameSetup);
   MCRegister LRSave = FuncInfo.getLRSaveReg();
   if (!STI.isNano() && (FI >= 0 || LRSave)) {
     BuildMI(MBB, I, DL, TII.get(RISCC::MFS), RISCC::R0)
@@ -149,6 +234,20 @@ void RISCCFrameLowering::emitEpilogue(MachineFunction &MF,
   const auto &FuncInfo = *MF.getInfo<RISCCMachineFunctionInfo>();
   int FI = FuncInfo.getLRSpillFI();
   MCRegister LRSave = FuncInfo.getLRSaveReg();
+  if (FuncInfo.hasJalzFrame()) {
+    const auto &Frame = MF.getFrameInfo();
+    if (auto Local = jalzLocalSize(Frame, FI, STI.getSlotSize())) {
+      adjustSP(MBB, I, DL, STI, *Local, MachineInstr::FrameDestroy);
+      auto Pop = BuildMI(MBB, I, DL, TII.get(RISCC::JALZ_POP))
+                     .setMIFlag(MachineInstr::FrameDestroy);
+      for (const auto &MO : I->implicit_operands())
+        if (!MO.isReg() || MO.getReg() != FuncInfo.getReturnAddressReg())
+          Pop.add(MO);
+      I->eraseFromParent();
+      return;
+    }
+    restoreInline(MBB, I, Frame.getCalleeSavedInfo(), STI.getRegisterInfo());
+  }
   // Mainline code may tail-call between public S3 and private S7 conventions.
   // LowerCall already emitted the link copy before this epilogue. Feed that
   // copy from our saved address, rather than a link overwritten by a call.
@@ -241,6 +340,27 @@ bool RISCCFrameLowering::assignCalleeSavedSpillSlots(
   MachineFrameInfo &MFI = MF.getFrameInfo();
   auto *FuncInfo = MF.getInfo<RISCCMachineFunctionInfo>();
 
+  bool Selected = llvm::is_contained(JalzStack, MF.getName());
+  if ((Selected || isRISCCJalzSurvey()) && canUseJalzFrame(MF, CSI)) {
+    if (isRISCCJalzSurvey()) {
+      bool Stacked = FuncInfo->getLRSpillFI() >= 0 && !FuncInfo->getLRSaveReg() &&
+                     llvm::none_of(CSI, [&](const CalleeSavedInfo &CS) {
+                       return FuncInfo->getCalleeSavedSReg(CS.getReg());
+                     });
+      errs() << (Twine("RISCC-STACK ") + MF.getName() +
+                 (Stacked ? " stacked\n" : " cached\n")).str();
+    }
+    if (Selected) {
+      // PEI allocates callee saves in frame-index order below incoming SP.
+      // Put the link first, followed by R4, R5 and R6, even for cached saves.
+      FuncInfo->setJalzFrame();
+      if (FuncInfo->getLRSpillFI() < 0)
+        FuncInfo->setLRSpillFI(MFI.CreateStackObject(
+            STI.getSlotSize(), STI.getStackAlignment(), false));
+      MFI.setIsCalleeSavedObjectIndex(FuncInfo->getLRSpillFI(), true);
+    }
+  }
+
   for (CalleeSavedInfo &Info : CSI) {
     if (Info.getReg() == RISCC::R4 || Info.getReg() == RISCC::R5 ||
         Info.getReg() == RISCC::R6) {
@@ -262,9 +382,28 @@ bool RISCCFrameLowering::assignCalleeSavedSpillSlots(
   return true;
 }
 
+bool RISCCFrameLowering::spillCalleeSavedRegisters(
+    MachineBasicBlock &MBB, MachineBasicBlock::iterator,
+    ArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *) const {
+  if (!MBB.getParent()->getInfo<RISCCMachineFunctionInfo>()->hasJalzFrame())
+    return false;
+  for (const auto &CS : CSI)
+    if (!MBB.isLiveIn(CS.getReg()))
+      MBB.addLiveIn(CS.getReg());
+  return true;
+}
+
 bool RISCCFrameLowering::restoreCalleeSavedRegisters(
     MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
     MutableArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *TRI) const {
+  if (!MBB.getParent()->getInfo<RISCCMachineFunctionInfo>()->hasJalzFrame())
+    restoreInline(MBB, I, CSI, TRI);
+  return true;
+}
+
+void RISCCFrameLowering::restoreInline(
+    MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
+    ArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *TRI) const {
   const auto *TII = STI.getInstrInfo();
   for (const CalleeSavedInfo &Info : reverse(CSI))
     restoreCalleeSavedRegister(MBB, I, Info, TII, TRI);
@@ -277,7 +416,6 @@ bool RISCCFrameLowering::restoreCalleeSavedRegisters(
     for (const CalleeSavedInfo &Info : CSI)
       Term->addOperand(MachineOperand::CreateReg(Info.getReg(), false, true));
   }
-  return true;
 }
 
 MachineBasicBlock::iterator RISCCFrameLowering::eliminateCallFramePseudoInstr(

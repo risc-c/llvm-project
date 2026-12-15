@@ -1,17 +1,10 @@
 # REQUIRES: riscc-registered-target
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize -verify-machineinstrs %s -o - | \
 # RUN:   FileCheck %s --check-prefixes=CHECK,FULL
-# RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -riscc-synthesize-constants -run-pass=riscc-postra-optimize \
+# RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -run-pass=riscc-postra-optimize \
 # RUN:   -verify-machineinstrs %s -o - | FileCheck %s --check-prefixes=CHECK,MIN
-# RUN: llc -mtriple=riscc -mcpu=sys -mattr=+rc32 -riscc-synthesize-constants -run-pass=riscc-postra-optimize \
+# RUN: llc -mtriple=riscc -mcpu=sys -mattr=+rc32 -run-pass=riscc-postra-optimize \
 # RUN:   -verify-machineinstrs %s -o - | FileCheck %s --check-prefixes=CHECK,MIN
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-synthesize-constants=false -run-pass=riscc-postra-optimize \
-# RUN:   -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=OFF
-
-# OFF-LABEL: name: minus_one
-# OFF: $r1 = LDPC %const.0
-# OFF-LABEL: name: plus_256
-# OFF: $r1 = LDPC %const.0
 
 # Check both arithmetic boundaries, the profile's immediate shift width,
 # sharing, relocations, nonnative constants and volatile accesses.

@@ -2,8 +2,6 @@
 ; RUN: llc -mtriple=riscc -mcpu=full -verify-machineinstrs %s -o - | FileCheck %s --check-prefixes=CHECK,RC16
 ; RUN: sed -e 's/i16/i32/g' -e 's/align 2/align 4/g' %s | llc -mtriple=riscc -mcpu=full -mattr=+rc32 \
 ; RUN:   -verify-machineinstrs -o - | FileCheck %s --check-prefixes=CHECK,RC32
-; RUN: sed 's/musttail call/tail call/' %s | llc -mtriple=riscc -mcpu=full -riscc-stack-argument-tail-calls=false \
-; RUN:   -verify-machineinstrs -o - | FileCheck %s --check-prefix=OFF
 ; RUN: llc -enable-new-pm -mtriple=riscc -mcpu=full -verify-machineinstrs %s -o /dev/null
 ; RUN: llc -mtriple=riscc -mcpu=min -verify-machineinstrs %s -o /dev/null
 ; RUN: llc -mtriple=riscc -mcpu=nano -verify-machineinstrs %s -o /dev/null
@@ -25,8 +23,6 @@ define i16 @forward(i16 %a, i16 %b, i16 %c, i16 %d) {
 ; RC32: jalr s0, r0
 ; CHECK-NOT: ret
 ; CHECK: .Lfunc_end
-; OFF-LABEL: forward:
-; OFF: jall s3, four
   %r = tail call i16 @four(i16 %a, i16 %b, i16 %c, i16 %d)
   ret i16 %r
 }

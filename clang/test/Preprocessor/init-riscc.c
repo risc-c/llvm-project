@@ -12,7 +12,7 @@
 // RUN:   --implicit-check-not=__RISCC_FULL__
 // RUN: %clang_cc1 -E -dM -ffreestanding -triple riscc-none-elf \
 // RUN:   -target-cpu full < /dev/null | FileCheck %s \
-// RUN:   --check-prefixes=COMMON,FULL --implicit-check-not=__RISCC_MIN__ --implicit-check-not=__RISCC_JALZ__ \
+// RUN:   --check-prefixes=COMMON,FULL --implicit-check-not=__RISCC_MIN__ \
 // RUN:   --implicit-check-not=__RISCC_SYS__ --implicit-check-not=__RISCC_MDU__ \
 // RUN:   --implicit-check-not=__RISCC_MULHU__ --implicit-check-not=__RISCC_DIVU__
 // RUN: %clang_cc1 -E -dM -ffreestanding -triple riscc-none-elf \
@@ -40,15 +40,13 @@
 // RUN: not %clang_cc1 -E -dM -ffreestanding -triple riscc-none-elf \
 // RUN:   -target-cpu nano -target-feature +vsh < /dev/null 2>&1 | FileCheck %s \
 // RUN:   --check-prefix=VSH-NANO
-// RUN: %clang -E -dM --target=riscc-none-elf -mcpu=nano -mjalz %s | FileCheck %s --check-prefixes=NANO,JALZ
-// RUN: %clang -E -dM --target=riscc-none-elf -mcpu=min -mjalz %s | FileCheck %s --check-prefixes=MIN,JALZ
-// RUN: %clang -E -dM --target=riscc-none-elf -mcpu=sys -mjalz %s | FileCheck %s --check-prefixes=SYS,JALZ
-// RUN: %clang -E -dM --target=riscc-none-elf -mcpu=full -mjalz %s | FileCheck %s --check-prefixes=FULL,JALZ
-// RUN: %clang -E -dM --target=riscc-none-elf -mcpu=min -mrc32 -mjalz %s | FileCheck %s --check-prefixes=MIN,RC32,JALZ
-// RUN: %clang -E -dM --target=riscc-none-elf -mcpu=sys -mrc32 -mjalz %s | FileCheck %s --check-prefixes=SYS,RC32,JALZ
-// RUN: %clang -E -dM --target=riscc-none-elf -mcpu=full -mrc32 -mjalz %s | FileCheck %s --check-prefixes=FULL,RC32,JALZ
-// RUN: %clang -E -dM --target=riscc-none-elf -mcpu=nano -mjalz -mno-jalz %s | \
-// RUN:   FileCheck %s --check-prefix=NANO --implicit-check-not=__RISCC_JALZ__
+// RUN: %clang -E -dM --target=riscc-none-elf -mcpu=nano %s | FileCheck %s --check-prefixes=NANO,JALZ
+// RUN: %clang -E -dM --target=riscc-none-elf -mcpu=min %s | FileCheck %s --check-prefixes=MIN,JALZ
+// RUN: %clang -E -dM --target=riscc-none-elf -mcpu=sys %s | FileCheck %s --check-prefixes=SYS,JALZ
+// RUN: %clang -E -dM --target=riscc-none-elf -mcpu=full %s | FileCheck %s --check-prefixes=FULL,JALZ
+// RUN: %clang -E -dM --target=riscc-none-elf -mcpu=min -mrc32 %s | FileCheck %s --check-prefixes=MIN,RC32,JALZ
+// RUN: %clang -E -dM --target=riscc-none-elf -mcpu=sys -mrc32 %s | FileCheck %s --check-prefixes=SYS,RC32,JALZ
+// RUN: %clang -E -dM --target=riscc-none-elf -mcpu=full -mrc32 %s | FileCheck %s --check-prefixes=FULL,RC32,JALZ
 // RUN: %clang -E -dM -ffreestanding --target=riscc-none-elf -mcpu=full \
 // RUN:   -mmdu -mno-mulhu -x c /dev/null | FileCheck %s \
 // RUN:   --check-prefixes=COMMON,FULL --implicit-check-not=__RISCC_MDU__ \

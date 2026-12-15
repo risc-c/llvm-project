@@ -34,7 +34,6 @@
 #include "llvm/CodeGen/MachineLoopInfo.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/InitializePasses.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/MathExtras.h"
 #include <array>
 #include <optional>
@@ -44,26 +43,6 @@ using namespace llvm;
 #define DEBUG_TYPE "riscc-sreg-allocator"
 
 namespace {
-
-static cl::opt<bool> EnableLoopSpillHoist(
-    "riscc-loop-spill-hoist", cl::Hidden, cl::init(true),
-    cl::desc("Borrow an unused live-through GPR for an invariant loop spill"));
-static cl::opt<bool> EnableMultiBlockSpillHoist(
-    "riscc-multiblock-spill-hoist", cl::Hidden, cl::init(false),
-    cl::desc("Extend invariant spill GPR borrowing to multi-block loops"));
-static cl::opt<bool> EnableLoopSpillPromotion(
-    "riscc-loop-spill-promotion", cl::Hidden, cl::init(true),
-    cl::desc("Keep private loop spills in their local working register"));
-static cl::opt<bool> EnableLoopInvariantSpills(
-    "riscc-loop-invariant-spills", cl::Hidden, cl::init(true),
-    cl::desc(
-        "Keep invariant spills resident across disjoint local GPR values"));
-static cl::opt<bool> EnableAddsSpillCost(
-    "riscc-adds-spill-cost", cl::Hidden, cl::init(true),
-    cl::desc("Account for ADDS reload elimination when placing spills"));
-static cl::opt<bool> EnableAddsSRegReuse(
-    "riscc-adds-sreg-reuse", cl::Hidden, cl::init(true),
-    cl::desc("Reuse S registers outside explicit operand live ranges"));
 
 enum class CandidateKind { Spill, CalleeSave, ReturnAddress };
 
@@ -106,39 +85,32 @@ static bool hoistLoopSpill(MachineFunction &MF,
   const unsigned LoadOp = TII.getNativeOpcode(RISCC::LD);
   bool Changed = false;
   for (MachineLoop *Loop : MLI.getLoopsInPreorder()) {
-    // The extra setup can improve the loop while worsening whole-function
-    // layout and throughput. Keep the broader policy explicitly opt-in.
-    if (Loop->getNumBlocks() != 1 && !EnableMultiBlockSpillHoist)
+    if (Loop->getNumBlocks() != 1)
       continue;
+    MachineBasicBlock &BB = *Loop->getHeader();
     MachineBasicBlock *Entry = Loop->getLoopPreheader();
     MachineBasicBlock *Exit = Loop->getExitBlock();
     if (!Entry || !Exit || Entry->isEHPad() || Entry->hasAddressTaken() ||
         Exit->isEHPad() || Exit->hasAddressTaken() ||
         !llvm::all_of(Exit->predecessors(),
-                      [&](auto *BB) { return Loop->contains(BB); }))
+                      [&](auto *Pred) { return Pred == &BB; }))
       continue;
-    if (llvm::any_of(Loop->blocks(), [](auto *BB) {
-          return BB->isEHPad() || BB->hasAddressTaken() ||
-                 llvm::any_of(*BB, [](const MachineInstr &MI) {
-                   return MI.isCall() || MI.isInlineAsm() || MI.isBundled() ||
-                          MI.hasUnmodeledSideEffects() ||
-                          MI.isCFIInstruction() ||
-                          MI.getFlag(MachineInstr::FrameSetup) ||
-                          MI.getFlag(MachineInstr::FrameDestroy);
-                 });
+    if (BB.isEHPad() || BB.hasAddressTaken() ||
+        llvm::any_of(BB, [](const MachineInstr &MI) {
+          return MI.isCall() || MI.isInlineAsm() || MI.isBundled() ||
+                 MI.hasUnmodeledSideEffects() || MI.isCFIInstruction() ||
+                 MI.getFlag(MachineInstr::FrameSetup) ||
+                 MI.getFlag(MachineInstr::FrameDestroy);
         }))
       continue;
     Register Borrow;
     for (MCPhysReg Reg : *STI.getGPRClass()) {
-      if (Reg == RISCC::R7 || !Loop->getHeader()->isLiveIn(Reg) ||
-          !Exit->isLiveIn(Reg))
+      if (Reg == RISCC::R7 || !BB.isLiveIn(Reg) || !Exit->isLiveIn(Reg))
         continue;
       auto Mentions = [&](const MachineInstr &MI) {
         return MI.readsRegister(Reg, &TRI) || MI.modifiesRegister(Reg, &TRI);
       };
-      if (llvm::all_of(
-              Loop->blocks(),
-              [&](auto *BB) { return llvm::none_of(*BB, Mentions); }) &&
+      if (llvm::none_of(BB, Mentions) &&
           llvm::none_of(make_range(Entry->getFirstTerminator(), Entry->end()),
                         Mentions)) {
         Borrow = Reg;
@@ -148,15 +120,11 @@ static bool hoistLoopSpill(MachineFunction &MF,
     if (!Borrow)
       continue;
     SmallVector<int, 4> Slots;
-    SmallVector<MachineInstr *> LoopInstructions;
-    for (MachineBasicBlock *BB : Loop->blocks())
-      for (MachineInstr &MI : *BB) {
-        LoopInstructions.push_back(&MI);
-        if (MI.getOpcode() == LoadOp && MI.getOperand(1).isFI() &&
-            MFI.isSpillSlotObjectIndex(MI.getOperand(1).getIndex()) &&
-            !llvm::is_contained(Slots, MI.getOperand(1).getIndex()))
-          Slots.push_back(MI.getOperand(1).getIndex());
-      }
+    for (MachineInstr &MI : BB)
+      if (MI.getOpcode() == LoadOp && MI.getOperand(1).isFI() &&
+          MFI.isSpillSlotObjectIndex(MI.getOperand(1).getIndex()) &&
+          !llvm::is_contained(Slots, MI.getOperand(1).getIndex()))
+        Slots.push_back(MI.getOperand(1).getIndex());
     for (int FI : Slots) {
       // A spill object is private only while its address never escapes. Do
       // not hoist a load if another reference materializes that address or
@@ -176,9 +144,7 @@ static bool hoistLoopSpill(MachineFunction &MF,
       SmallVector<Register> ExitCopies;
       bool Safe = true;
       uint64_t Saved = 0;
-      for (MachineInstr *Instruction : LoopInstructions) {
-        MachineInstr &MI = *Instruction;
-        MachineBasicBlock &BB = *MI.getParent();
+      for (MachineInstr &MI : BB) {
         if (!referencesFrameIndex(MI, FI))
           continue;
         if (MI.getOpcode() != LoadOp || !isSimpleSpillAccess(MI, FI) ||
@@ -211,18 +177,9 @@ static bool hoistLoopSpill(MachineFunction &MF,
         }
         if (!Safe)
           break;
-        if (!Redefined && llvm::any_of(BB.successors(), [&](auto *Succ) {
-              return Succ->isLiveIn(Dst);
-            })) {
-          // A single-block loop establishes the reload value on every exit.
-          // In a multi-block loop another path may carry a different value.
-          if (Loop->getNumBlocks() != 1) {
-            Safe = false;
-            break;
-          }
-          if (!llvm::is_contained(ExitCopies, Dst))
-            ExitCopies.push_back(Dst);
-        }
+        if (!Redefined && Exit->isLiveIn(Dst) &&
+            !llvm::is_contained(ExitCopies, Dst))
+          ExitCopies.push_back(Dst);
         Saved = SaturatingAdd(Saved, MBFI.getBlockFreq(&BB).getFrequency());
       }
       if (!Safe || Loads.empty())
@@ -255,9 +212,6 @@ static bool hoistLoopSpill(MachineFunction &MF,
       }
       for (MachineInstr *Load : Loads)
         Load->eraseFromParent();
-      for (MachineBasicBlock *BB : Loop->blocks())
-        if (!BB->isLiveIn(Borrow))
-          BB->addLiveIn(Borrow);
       for (MachineBasicBlock &MBB : MF)
         recomputeLivenessFlags(MBB);
       Changed = true;
@@ -572,8 +526,7 @@ static bool analyzeSpillSlot(MachineFunction &MF, int FI,
   bool HasLoad = false;
   Weight = 0;
 
-  bool AddsCost =
-      MF.getSubtarget<RISCCSubtarget>().hasAdds() && EnableAddsSpillCost;
+  bool AddsCost = MF.getSubtarget<RISCCSubtarget>().hasAdds();
   for (MachineBasicBlock &MBB : MF) {
     uint64_t Frequency = MBFI.getBlockFreq(&MBB).getFrequency();
     for (MachineInstr &MI : MBB) {
@@ -1157,10 +1110,9 @@ static bool allocateSRegisters(MachineFunction &MF,
     return false;
 
   bool Changed = consumeLoopSpills(MF, MLI);
-  Changed |= EnableLoopSpillPromotion && promoteLoopSpills(MF, MBFI, MLI);
-  Changed |= EnableLoopSpillHoist && hoistLoopSpill(MF, MBFI, MLI);
-  Changed |=
-      EnableLoopInvariantSpills && cacheLoopInvariantSpills(MF, MBFI, MLI);
+  Changed |= promoteLoopSpills(MF, MBFI, MLI);
+  Changed |= hoistLoopSpill(MF, MBFI, MLI);
+  Changed |= cacheLoopInvariantSpills(MF, MBFI, MLI);
 
   MachineRegisterInfo &MRI = MF.getRegInfo();
   MCRegister Link = Info->getReturnAddressReg().asMCReg();
@@ -1216,7 +1168,7 @@ static bool allocateSRegisters(MachineFunction &MF,
     return A.Kind < B.Kind;
   });
 
-  bool ReuseExplicit = STI.hasAdds() && EnableAddsSRegReuse;
+  bool ReuseExplicit = STI.hasAdds();
   // An untouched incoming link can be moved to the planned LR save slot.
   // Other explicit uses, including ADDS, must keep their original value.
   bool OnlyReturnsReadLink =

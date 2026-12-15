@@ -1,23 +1,16 @@
 # REQUIRES: riscc-registered-target
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=branch-relaxation -verify-machineinstrs %s -o - | \
 # RUN:   FileCheck %s --check-prefix=PACK
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-pack-literals=false -start-before=branch-relaxation \
-# RUN:   -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=OFF
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=branch-relaxation -verify-machineinstrs -filetype=obj \
 # RUN:   %s -o %t.o
 
 # Size-optimized functions may combine distinct words into an existing natural
-# gap when every LDPC remains in range. The disabled run keeps the original
-# separately aligned pools, making the layout distinction observable.
+# gap when every LDPC remains in range.
 # PACK-LABEL: whole_pool:
 # PACK:       .long 286331153
 # PACK-NEXT:  .Ltmp{{[0-9]+}}:
 # PACK-NEXT:  .long 572662306
 # PACK:       ret s3
-# OFF-LABEL:  whole_pool:
-# OFF:        .long 286331153
-# OFF:        ret s3
-# OFF:        .long 572662306
 
 # A second natural gap can be packed independently of the first one. The
 # first two words become adjacent, while the third remains at its own gap.
@@ -26,12 +19,6 @@
 # PACK-NEXT:  .Ltmp{{[0-9]+}}:
 # PACK-NEXT:  .long 572662306
 # PACK:       .long 858993459
-# OFF-LABEL:  three_gaps:
-# OFF:        .long 286331153
-# OFF:        ret s3
-# OFF:        .long 572662306
-# OFF:        ret s3
-# OFF:        .long 858993459
 
 # A single pool can move to an unused return gap, making the fallthrough
 # skip redundant. No second pool or duplicate value is needed.
@@ -43,11 +30,6 @@
 # PACK-NEXT:  .LBB{{[0-9]+}}_{{[0-9]+}}:
 # PACK-NEXT:  ret s3
 # PACK:       .long 286331153
-# OFF-LABEL:  single_skip:
-# OFF:        bnez
-# OFF-NEXT:   jmp8
-# OFF:        .long 286331153
-# OFF:        ret s3
 
 # An unrelated branch to an empty forwarding block must not veto all pool
 # movement. Its aligned block label has a known address without a first MI.
@@ -56,10 +38,6 @@
 # PACK:       .long 286331153
 # PACK-NEXT:  .Ltmp{{[0-9]+}}:
 # PACK-NEXT:  .long 572662306
-# OFF-LABEL:  empty_target:
-# OFF:        .long 286331153
-# OFF:        ret s3
-# OFF:        .long 572662306
 
 --- |
   target triple = "riscc-none-elf"

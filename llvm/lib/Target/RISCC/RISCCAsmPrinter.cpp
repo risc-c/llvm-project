@@ -29,41 +29,100 @@
 #include "llvm/IR/PassManager.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCInstBuilder.h"
+#include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Target/TargetMachine.h"
 
 using namespace llvm;
 
 #define DEBUG_TYPE "riscc-asm-printer"
 
 namespace {
-static cl::opt<bool> EnableLinkLiteralPools(
-    "riscc-link-literals", cl::Hidden, cl::init(true),
-    cl::desc("Mark private RISC-C literal words for link-time sharing"));
 
 class RISCCAsmPrinter final : public AsmPrinter {
   SmallPtrSet<const MachineInstr *, 16> RelaxableBranches;
   SmallPtrSet<const MCSymbol *, 16> BranchLiterals;
 
-  void emitLiteralPoolMarkers() {
-    if (!EnableLinkLiteralPools ||
-        !MF->getSubtarget<RISCCSubtarget>().isRC32() ||
-        !MF->getFunction().hasOptSize() || MF->hasBBSections())
+  void emitJalzFrame(bool Push) {
+    StringRef Name = Push ? "__riscc_jalz_push3" : "__riscc_jalz_pop3";
+    MCSymbol *Helper = OutContext.getOrCreateSymbol(Name);
+    if (!Helper->isDefined()) {
+      // These helpers are created after IR COMDAT resolution. Weak hidden
+      // symbols also coalesce definitions across native and LTO objects.
+      OutStreamer->pushSection();
+      OutStreamer->switchSection(OutContext.getELFSection(
+          ".text.zentry." + Name, ELF::SHT_PROGBITS,
+          ELF::SHF_ALLOC | ELF::SHF_EXECINSTR | ELF::SHF_GROUP, 0, Name, true));
+      OutStreamer->emitCodeAlignment(Align(2), getSubtargetInfo());
+      OutStreamer->emitSymbolAttribute(Helper, MCSA_Weak);
+      OutStreamer->emitSymbolAttribute(Helper, MCSA_Hidden);
+      OutStreamer->emitLabel(Helper);
+
+      const auto &ST = MF->getSubtarget<RISCCSubtarget>();
+      const auto &TII = *ST.getInstrInfo();
+      int Slot = ST.getSlotSize();
+      auto AdjustSP = [&](int Delta) {
+        EmitToStreamer(*OutStreamer,
+                       MCInstBuilder(TII.getNativeOpcode(RISCC::ADDI))
+                           .addReg(RISCC::R7)
+                           .addReg(RISCC::R7)
+                           .addImm(Delta));
+      };
+      if (Push)
+        AdjustSP(-4 * Slot);
+      unsigned Op = TII.getNativeOpcode(Push ? RISCC::ST : RISCC::LD);
+      int Offset = 0;
+      for (MCRegister Reg : {RISCC::R6, RISCC::R5, RISCC::R4, RISCC::R0}) {
+        EmitToStreamer(
+            *OutStreamer,
+            MCInstBuilder(Op).addReg(Reg).addReg(RISCC::R7).addImm(Offset));
+        Offset += Slot;
+      }
+      if (Push) {
+        EmitToStreamer(*OutStreamer,
+                       MCInstBuilder(RISCC::RET).addReg(RISCC::S7));
+      } else {
+        AdjustSP(4 * Slot);
+        EmitToStreamer(
+            *OutStreamer,
+            MCInstBuilder(RISCC::JALR).addReg(RISCC::S0).addReg(RISCC::R0));
+      }
+      OutStreamer->popSection();
+    }
+    EmitToStreamer(*OutStreamer,
+                   MCInstBuilder(RISCC::JALZ)
+                       .addExpr(MCSymbolRefExpr::create(Helper, OutContext)));
+  }
+
+  bool CanShortenCalls = false;
+
+  // Markers promise that the linker can delete code or data without
+  // breaking an opaque displacement or a stronger alignment constraint.
+  void prepareRelaxation() {
+    CanShortenCalls = false;
+    if (MF->hasBBSections())
       return;
-    // A private-word marker promises that code/data references are relocatable
-    // and that removing four bytes cannot break a stronger alignment contract.
+    bool Compact = !MF->getFunction().hasOptNone() &&
+                   MF->getTarget().getOptLevel() != CodeGenOptLevel::None;
     for (const MachineBasicBlock &MBB : *MF) {
       if (MBB.getAlignment() > Align(4))
         return;
+      if (MBB.getAlignment() > Align(2) &&
+          (MBB.empty() || MBB.front().getOpcode() != RISCC::CONSTPOOL_ENTRY))
+        Compact = false;
       for (const MachineInstr &MI : MBB)
         if (MI.isBundle() ||
             (MI.isInlineAsm() && MI.getOperand(0).getSymbolName()[0] != '\0'))
           return;
     }
+    CanShortenCalls = Compact;
+    if (!MF->getSubtarget<RISCCSubtarget>().isRC32() ||
+        !MF->getFunction().hasOptSize())
+      return;
     for (const MachineBasicBlock &MBB : *MF)
       for (const MachineInstr &MI : MBB) {
         if (MI.getOpcode() != RISCC::CONSTPOOL_ENTRY ||
@@ -92,7 +151,7 @@ public:
   StringRef getPassName() const override { return "RISC-C Assembly Printer"; }
   void emitConstantPool() override {}
   void emitFunctionBodyStart() override {
-    emitLiteralPoolMarkers();
+    prepareRelaxation();
     RelaxableBranches.clear();
     BranchLiterals.clear();
     const auto &STI = MF->getSubtarget<RISCCSubtarget>();
@@ -162,14 +221,15 @@ public:
   void emitLiteralCall(const MachineInstr *MI, MCRegister Link) {
     MCSymbol *Literal = MI->getOperand(0).getMCSymbol();
     assert(Literal && "direct call was not assigned a literal pool");
-    if (MF->getSubtarget<RISCCSubtarget>().hasLongJall()) {
+    bool Compact = CanShortenCalls && Link == RISCC::S7;
+    if (Compact || MF->getSubtarget<RISCCSubtarget>().hasLongJall()) {
       MCSymbol *Site = OutContext.createTempSymbol();
       const MCExpr *SiteExpr = MCSymbolRefExpr::create(Site, OutContext);
       const MCExpr *LiteralExpr = MCSymbolRefExpr::create(Literal, OutContext);
-      OutStreamer->emitRelocDirective(*SiteExpr,
-                                      Link == RISCC::S0 ? "R_RISCC_RELAX_TAIL"
-                                                        : "R_RISCC_RELAX_CALL",
-                                      LiteralExpr);
+      StringRef Kind = Compact             ? "R_RISCC_RELAX_JALZ"
+                       : Link == RISCC::S0 ? "R_RISCC_RELAX_TAIL"
+                                           : "R_RISCC_RELAX_CALL";
+      OutStreamer->emitRelocDirective(*SiteExpr, Kind, LiteralExpr);
       OutStreamer->emitLabel(Site);
     }
     EmitToStreamer(*OutStreamer,
@@ -221,6 +281,11 @@ public:
                                       LiteralExpr);
       OutStreamer->emitLabel(Site);
     }
+    if (MI->getOpcode() == RISCC::JALZ_PUSH ||
+        MI->getOpcode() == RISCC::JALZ_POP) {
+      emitJalzFrame(MI->getOpcode() == RISCC::JALZ_PUSH);
+      return;
+    }
     MCInst Out;
     RISCCMCInstLower(OutContext, *this).lower(MI, Out);
     unsigned Opcode = MI->getOpcode();
@@ -228,6 +293,15 @@ public:
     RISCC_MC::verifyInstructionPredicates(MI->getOpcode(),
                                           getSubtargetInfo().getFeatureBits());
 
+    if (CanShortenCalls &&
+        (Opcode == RISCC::LINK_S7_CALL16 || Opcode == RISCC::LINK_S7_CALL_MIN ||
+         Opcode == RISCC::CALL_NANO)) {
+      MCSymbol *Site = OutContext.createTempSymbol();
+      const MCExpr *Self = MCSymbolRefExpr::create(Site, OutContext);
+      OutStreamer->emitRelocDirective(*Self, "R_RISCC_RELAX_JALZ",
+                                      Out.getOperand(0).getExpr());
+      OutStreamer->emitLabel(Site);
+    }
     MCRegister Link;
     unsigned TransferOpcode = RISCC::JALR;
     switch (Opcode) {

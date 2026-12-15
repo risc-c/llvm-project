@@ -36,7 +36,13 @@ RISCCRegisterInfo::getCrossCopyRegClass(const TargetRegisterClass *RC) const {
 }
 
 ArrayRef<MCPhysReg>
-RISCCRegisterInfo::getIntraCallClobberedRegs(const MachineFunction *) const {
+RISCCRegisterInfo::getIntraCallClobberedRegs(const MachineFunction *MF) const {
+  // Region extraction runs after IPRA. Publish its possible private link
+  // clobber before a caller can cache a value across this function.
+  if (MF && useRISCCJalzRegions(*MF)) {
+    static const MCPhysReg RegionScratch[] = {RISCC::R0, RISCC::S0, RISCC::S7};
+    return RegionScratch;
+  }
   // Long branches and literal-pool repairs can use these after IPRA runs.
   static const MCPhysReg Scratch[] = {RISCC::R0, RISCC::S0};
   return Scratch;

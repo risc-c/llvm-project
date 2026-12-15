@@ -1,36 +1,27 @@
 # REQUIRES: riscc-registered-target
 # RUN: split-file %s %t
 # RUN: %python %t/generate.py 32 8 > %t/rc32.mir
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-local-copies=false -run-pass=riscc-return-optimize \
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-return-optimize \
 # RUN:   -verify-machineinstrs %t/rc32.mir -o - | FileCheck %s
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-local-copies=false -riscc-sign-branch-shifts=false \
-# RUN:   -run-pass=riscc-return-optimize -verify-machineinstrs %t/rc32.mir -o - | FileCheck %s --check-prefix=OFF
 # RUN: %python %t/generate.py 16 8 > %t/rc16.mir
-# RUN: llc -mtriple=riscc -mcpu=full -riscc-local-copies=false -riscc-sign-branch-shifts \
+# RUN: llc -mtriple=riscc -mcpu=full \
 # RUN:   -run-pass=riscc-return-optimize -verify-machineinstrs %t/rc16.mir -o - | FileCheck %s
 # RUN: %python %t/generate.py 16 1 > %t/rc16-min.mir
-# RUN: llc -mtriple=riscc -mcpu=min -riscc-local-copies=false -riscc-sign-branch-shifts \
+# RUN: llc -mtriple=riscc -mcpu=min \
 # RUN:   -run-pass=riscc-return-optimize -verify-machineinstrs %t/rc16-min.mir -o - | FileCheck %s
 # RUN: %python %t/generate.py 32 1 > %t/rc32-min.mir
-# RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -riscc-local-copies=false -riscc-sign-branch-shifts \
+# RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 \
 # RUN:   -run-pass=riscc-return-optimize -verify-machineinstrs %t/rc32-min.mir -o - | FileCheck %s
-# RUN: llc -mtriple=riscc -mcpu=sys -mattr=+rc32 -riscc-local-copies=false -riscc-sign-branch-shifts \
+# RUN: llc -mtriple=riscc -mcpu=sys -mattr=+rc32 \
 # RUN:   -run-pass=riscc-return-optimize -verify-machineinstrs %t/rc32-min.mir -o - | FileCheck %s
 # RUN: %python %t/generate.py 32 8 minsize > %t/rc32-minsize.mir
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-local-copies=false -riscc-sign-branch-shifts \
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 \
 # RUN:   -run-pass=riscc-return-optimize -verify-machineinstrs %t/rc32-minsize.mir -o - | FileCheck %s
-
-# Isolate this cleanup from copy coalescing, which expects live successor
-# information even for the deliberately no-liveness negative fixture.
 
 # CHECK-LABEL: name: negative
 # CHECK:       $r0 = SLLI
 # CHECK-NOT:   SRAI
 # CHECK:       BLTZ
-# OFF-LABEL:   name: negative
-# OFF:         SRAI
-# OFF:         SRAI
-# OFF:         BLTZ
 # CHECK-LABEL: name: nonnegative
 # CHECK-NOT:   SRAI
 # CHECK:       BGEZ

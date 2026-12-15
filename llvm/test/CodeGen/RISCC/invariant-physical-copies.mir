@@ -1,31 +1,26 @@
 # REQUIRES: riscc-registered-target
-# RUN: llc -mtriple=riscc-none-elf -mcpu=full -mattr=+rc32 -riscc-invariant-copies -run-pass=riscc-postra-optimize \
+# RUN: llc -mtriple=riscc-none-elf -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize \
 # RUN:   -verify-machineinstrs %s -o - | FileCheck %s
 # RUN: sed -e 's/MOV32/MOV/g' -e 's/ANDI32/ANDI/g' -e 's/ADDI32/ADDI/g' -e 's/LDI32/LDI/g' -e 's/ADD32/ADD/g' \
 # RUN:   -e 's/CALL32/CALL/g' -e 's/(s32)/(s16)/g' %s | llc -x mir -mtriple=riscc-none-elf -mcpu=full \
-# RUN:   -riscc-invariant-copies -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s
+# RUN:   -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s
 
-# A loop-header copy followed by a pure two-address immediate operation may be
-# evaluated once in its unique outside predecessor.  A load between the two
-# operations is deliberately retained to model a search-like loop body.
-# Every negative case keeps the copied computation in the loop.
-
+# Only loops transformed by save pipelining are eligible for additional
+# invariant hoisting. Leave ordinary loops and their preheaders alone.
 # CHECK-LABEL: name: hoist_searchlike
 # CHECK:       bb.0.entry:
-# CHECK:       $r2 = MOV{{(32)?}} $r1
-# CHECK-NEXT:  $r2 = ANDI{{(32)?}} {{(killed )?}}$r2, 255
-# CHECK:       JMP8 %bb.1
+# CHECK-NOT:   ANDI
 # CHECK:       bb.1.loop:
-# CHECK-NOT:   $r2 = MOV{{(32)?}} $r1
-# CHECK-NOT:   ANDI{{(32)?}}
-# CHECK:       {{(dead )?}}$r3 = LD{{(32)?}} $r4, 0
-# CHECK-LABEL: name: hoist_multiple_loops
-# CHECK:       bb.0.entry:
 # CHECK:       $r2 = MOV{{(32)?}} $r1
-# CHECK-NEXT:  $r2 = ANDI{{(32)?}} {{(killed )?}}$r2, 255
-# CHECK:       bb.2.middle:
+# CHECK:       {{(dead )?}}$r3 = LD{{(32)?}} $r4, 0
+# CHECK:       $r2 = ANDI{{(32)?}} {{(killed )?}}$r2, 255
+# CHECK-LABEL: name: hoist_multiple_loops
+# CHECK:       bb.1.loop1:
+# CHECK:       $r2 = MOV{{(32)?}} $r1
+# CHECK:       $r2 = ANDI{{(32)?}} {{(killed )?}}$r2, 255
+# CHECK:       bb.3.loop2:
 # CHECK:       $r5 = MOV{{(32)?}} $r1
-# CHECK-NEXT:  $r5 = ANDI{{(32)?}} {{(killed )?}}$r5, 31
+# CHECK:       $r5 = ANDI{{(32)?}} {{(killed )?}}$r5, 31
 # CHECK-LABEL: name: no_source_clobber
 # CHECK:       bb.1.loop:
 # CHECK:       $r2 = MOV{{(32)?}} $r1

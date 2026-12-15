@@ -1,8 +1,6 @@
 # REQUIRES: riscc-registered-target
 # RUN: llc -mtriple=riscc -mcpu=full -run-pass=greedy,virtregrewriter -verify-machineinstrs %s -o - | FileCheck %s \
 # RUN:   --check-prefixes=ON,CHECK
-# RUN: llc -mtriple=riscc -mcpu=full -riscc-selective-remat=false -run-pass=greedy,virtregrewriter \
-# RUN:   -verify-machineinstrs %s -o - | FileCheck %s --check-prefixes=OFF,CHECK
 # RUN: sed -e 's/\bgpr\b/gpr32/g' -e 's/\bFRAMEADDR\b/FRAMEADDR32/g' -e 's/\bCALL16\b/CALL32_LITERAL/g' \
 # RUN:   -e 's/alignment: 2/alignment: 4/g' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 \
 # RUN:   -run-pass=greedy,virtregrewriter -verify-machineinstrs -o - | FileCheck %s --check-prefixes=ON,CHECK
@@ -18,12 +16,6 @@
 # ON-NOT: FRAMEADDR
 # ON: CALL{{(16|32_LITERAL)}} @opaque
 # ON-NEXT: renamable $r1 = FRAMEADDR{{(32)?}} %stack.0, 0
-# OFF-LABEL: name: small_frame
-# OFF: type: spill-slot
-# OFF: FRAMEADDR %stack.0, 0
-# OFF-NEXT: ST
-# OFF-NEXT: CALL16 @opaque
-# OFF-NEXT: $r1 = LD
 # IMM-LABEL: name: small_frame
 # IMM-NOT: type: spill-slot
 # IMM: body:

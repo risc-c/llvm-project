@@ -2,15 +2,10 @@
 # RUN: split-file %s %t
 # RUN: %python %t/generate.py 16 > %t/rc16.mir
 # RUN: %python %t/generate.py 32 > %t/rc32.mir
-# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-machine-optimize -riscc-unused-upper-bits -verify-machineinstrs \
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-machine-optimize -verify-machineinstrs \
 # RUN:   %t/rc16.mir -o - | FileCheck %s
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize -riscc-unused-upper-bits \
-# RUN:   -verify-machineinstrs %t/rc32.mir -o - | FileCheck %s --check-prefixes=CHECK,RC32
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize -riscc-unused-upper-bits=false \
-# RUN:   -verify-machineinstrs %t/rc32.mir -o - | FileCheck %s --check-prefix=OFF
-
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize \
-# RUN:   -verify-machineinstrs %t/rc32.mir -o - | FileCheck %s --check-prefix=RC32
+# RUN:   -verify-machineinstrs %t/rc32.mir -o - | FileCheck %s --check-prefixes=CHECK,RC32
 
 # These inputs are not known narrow. Only their consumers make the upper
 # bits irrelevant. Follow arithmetic and PHIs without changing memory widths.
@@ -18,8 +13,6 @@
 # CHECK: %2:{{gpr(32)?}} = COPY %0
 # CHECK: XOR
 # CHECK: STB
-# OFF-LABEL: name: byte_xor
-# OFF: ANDI32 %0, 255
 # CHECK-LABEL: name: byte_add
 # CHECK: %2:{{gpr(32)?}} = COPY %0
 # CHECK-NOT: nuw
@@ -73,13 +66,6 @@
 # CHECK-LABEL: name: keep_long_chain
 # CHECK: ANDI{{(32)?}} %0, 255
 
-# The known-width cleanup must also reject undefined inputs with the new
-# all-users optimization disabled.
-# OFF-LABEL: name: keep_undef_mask_input
-# OFF: ANDI32 undef %{{[0-9]+}}, 255
-# OFF-LABEL: name: keep_undef_copy
-# OFF: ANDI32 %{{[0-9]+}}, 255
-
 # A 16-bit mask in RC32 can be consumed as a halfword, or shifted down and
 # stored as a byte. Both constant-operand orders are supported.
 # RC32-LABEL: name: half_store
@@ -104,7 +90,12 @@ width = int(sys.argv[1])
 suffix = '32' if width == 32 else ''
 rc = 'gpr' + suffix
 
+functions = []
+
 def emit(name, instructions, constants=False):
+    functions.append((name, instructions, constants))
+
+def print_body(name, instructions, constants):
     print('---')
     print('name: ' + name)
     print('tracksRegLiveness: true')
@@ -184,3 +175,13 @@ if width == 32:
          '  %3:RC = SLTU32 %2, %1', '  STB32 %3, %1'] + end, True)
     emit('keep_half_undef_mask', half_head + ['  %2:RC = AND32 undef %6, %0',
          '  STH %2, %1'] + end, True)
+
+# Wide register masks are profitable even for speed. Test the narrow cases
+# under the size policy that permits removing compact immediate masks.
+print('--- |')
+for name, _, wide in functions:
+    attr = '' if wide else 'optsize'
+    print(f'  define void @{name}() {attr} {{ ret void }}')
+print('...')
+for function in functions:
+    print_body(*function)

@@ -30,21 +30,7 @@
 
 using namespace llvm;
 
-static cl::opt<bool> EnableWideMultiplyCost(
-    "riscc-wide-mul-cost", cl::Hidden, cl::init(true),
-    cl::desc("Cost constant multiplication using the available shift width"));
-static cl::opt<bool> EnableStackArgumentTailCalls(
-    "riscc-stack-argument-tail-calls", cl::Hidden, cl::init(true),
-    cl::desc("Reuse unchanged incoming stack arguments for RISC-C tail calls"));
-static cl::opt<bool> EnableSignBitCompare(
-    "riscc-sign-bit-compare", cl::Hidden, cl::init(true),
-    cl::desc("Extract the native sign bit with a comparison against zero"));
-static cl::opt<bool> EnableSizeSignMask(
-    "riscc-size-sign-mask", cl::Hidden, cl::init(true),
-    cl::desc("Use compare-and-negate for size when shorter than sign shifts"));
-static cl::opt<bool> EnableConstantDivRem(
-    "riscc-constant-divrem", cl::Hidden, cl::init(true),
-    cl::desc("Lower native constant division pairs using multiply-high"));
+static cl::opt<bool> MinSizeReciprocal("riscc-minsize-reciprocal", cl::Hidden);
 
 static SDValue loadRC32Literal(SDValue Address, const SDLoc &DL,
                                SelectionDAG &DAG) {
@@ -146,6 +132,8 @@ RISCCTargetLowering::RISCCTargetLowering(const TargetMachine &TM,
   setTargetDAGCombine(ISD::STORE);
   setTargetDAGCombine(ISD::ADD);
   setTargetDAGCombine(ISD::SREM);
+  if (MinSizeReciprocal && STI.hasMulhu() && !STI.hasDivu())
+    setTargetDAGCombine(ISD::UDIV);
   setTargetDAGCombine(ISD::MUL);
   setTargetDAGCombine(ISD::AND);
   setTargetDAGCombine(ISD::OR);
@@ -213,39 +201,6 @@ bool RISCCTargetLowering::decomposeMulByConstant(LLVMContext &, EVT VT,
 //===----------------------------------------------------------------------===//
 // Custom DAG lowering
 //===----------------------------------------------------------------------===//
-
-static SDValue expandSmallConstantMultiply(SDValue Value, int64_t Multiplier,
-                                           SelectionDAG &DAG, const SDLoc &DL,
-                                           unsigned Limit) {
-  EVT VT = Value.getValueType();
-  bool Negate = Multiplier < 0;
-  uint64_t Magnitude = Negate ? -Multiplier : Multiplier;
-  unsigned Cost = Log2_64(Magnitude) + popcount(Magnitude) - 1 + Negate;
-  // Values just below a power of two need one subtraction, not a chain
-  // of additions. For a negative multiplier, reverse that subtraction.
-  if (isPowerOf2_64(Magnitude + 1) &&
-      Log2_64(Magnitude + 1) + 1 <= std::min(Cost, Limit)) {
-    SDValue Shifted =
-        DAG.getNode(ISD::SHL, DL, VT, Value,
-                    DAG.getConstant(Log2_64(Magnitude + 1), DL, VT));
-    return DAG.getNode(ISD::SUB, DL, VT, Negate ? Value : Shifted,
-                       Negate ? Shifted : Value);
-  }
-  if (Cost > Limit)
-    return {};
-
-  SDValue Product = Value;
-  uint64_t Bit = (uint64_t(1) << Log2_64(Magnitude)) >> 1;
-  for (; Bit; Bit >>= 1) {
-    Product = DAG.getNode(ISD::ADD, DL, VT, Product, Product);
-    if (Magnitude & Bit)
-      Product = DAG.getNode(ISD::ADD, DL, VT, Product, Value);
-  }
-  if (Negate)
-    Product =
-        DAG.getNode(ISD::SUB, DL, VT, DAG.getConstant(0, DL, VT), Product);
-  return Product;
-}
 
 // Group the zero bits of a constant into native shifts. The binary Horner
 // form and a power-of-two-minus-one form both need only one live intermediate.
@@ -621,6 +576,24 @@ SDValue RISCCTargetLowering::PerformDAGCombine(SDNode *N,
   const MVT VT = STI.getXLenVT();
   const unsigned Bits = VT.getSizeInBits();
 
+  // Generic DAG combining suppresses reciprocal multiplication at minsize.
+  // With native MULHU but no divider the alternative is a libcall, possibly
+  // pulling an entire software divider and a link save into the image.
+  if (N->getOpcode() == ISD::UDIV && N->getValueType(0) == VT &&
+      DCI.isBeforeLegalizeOps() &&
+      DAG.getMachineFunction().getFunction().hasMinSize()) {
+    auto *C = dyn_cast<ConstantSDNode>(N->getOperand(1));
+    if (!C || C->isZero() || C->isOpaque() || C->getAPIntValue().isPowerOf2())
+      return {};
+    SmallVector<SDNode *, 8> Built;
+    SDValue Q = BuildUDIV(N, DAG, /*IsAfterLegalization=*/false,
+                          /*IsAfterLegalTypes=*/!DCI.isBeforeLegalize(), Built);
+    if (Q)
+      for (SDNode *Node : Built)
+        DCI.AddToWorklist(Node);
+    return Q;
+  }
+
   if ((N->getOpcode() == ISD::ROTL || N->getOpcode() == ISD::ROTR) &&
       !STI.isNano() && N->getValueType(0) == VT) {
     SDValue Inner = N->getOperand(0), Count = N->getOperand(1);
@@ -810,10 +783,8 @@ SDValue RISCCTargetLowering::PerformDAGCombine(SDNode *N,
             STI.hasMul()
                 ? (DAG.getMachineFunction().getFunction().hasOptSize() ? 2 : 3)
                 : 4;
-        if (EnableWideMultiplyCost)
-          return expandShiftedConstantMultiply(Value, Amount, DAG, DL, Limit,
-                                               STI.hasWideShift() ? 8 : 1);
-        return expandSmallConstantMultiply(Value, Amount, DAG, DL, Limit);
+        return expandShiftedConstantMultiply(Value, Amount, DAG, DL, Limit,
+                                             STI.hasWideShift() ? 8 : 1);
       }
     }
     return {};
@@ -1274,7 +1245,7 @@ SDValue RISCCTargetLowering::lowerShift(SDValue Op, SelectionDAG &DAG) const {
     if (!STI.isNano() && Op.getOpcode() == ISD::SRA &&
         Amount == VT.getSizeInBits() - 1 &&
         (!Fn.hasOptSize() || !STI.hasWideShift() ||
-         (EnableSizeSignMask && divideCeil(Amount, 8u) > 3))) {
+         divideCeil(Amount, 8u) > 3)) {
       SDValue Zero = DAG.getConstant(0, DL, VT);
       SDValue Negative = DAG.getNode(
           RISCCISD::SET_CC, DL, VT, V, Zero,
@@ -1285,7 +1256,7 @@ SDValue RISCCTargetLowering::lowerShift(SDValue Op, SelectionDAG &DAG) const {
     // The top bit is exactly the signed-less-than-zero predicate. Unlike an
     // unsigned comparison with 0x7fff/0x7fffffff, this needs no large literal.
     // Keep OR users intact for the later funnel-shift combine.
-    if (EnableSignBitCompare && !STI.isNano() && Op.getOpcode() == ISD::SRL &&
+    if (!STI.isNano() && Op.getOpcode() == ISD::SRL &&
         Amount == VT.getSizeInBits() - 1 &&
         (!Fn.hasOptSize() || !STI.hasWideShift() ||
          divideCeil(Amount, 8u) > 2) &&
@@ -1516,7 +1487,7 @@ SDValue RISCCTargetLowering::lowerDivRem(SDValue Op, SelectionDAG &DAG) const {
   // Recovering a quotient/remainder pair must not hide a constant divisor
   // from reciprocal-multiply lowering. Compute the quotient once using
   // LLVM's generic magic-number expansion, then derive the remainder.
-  if (EnableConstantDivRem && STI.hasMulhu() && VT == STI.getXLenVT()) {
+  if (STI.hasMulhu() && VT == STI.getXLenVT()) {
     if (auto *C = dyn_cast<ConstantSDNode>(Op.getOperand(1));
         C && !C->isZero()) {
       SDLoc DL(Op);
@@ -2188,6 +2159,48 @@ static bool matchesIncomingStackArgument(SDValue Arg, const CCValAssign &VA,
          MFI.getObjectSize(FI) == STI.getSlotSize();
 }
 
+static bool canTailCallFastCC(const TargetLowering::CallLoweringInfo &CLI,
+                              const MachineFunction &MF) {
+  const Function &Caller = MF.getFunction();
+  const auto &STI = MF.getSubtarget<RISCCSubtarget>();
+  if (Caller.getCallingConv() != CallingConv::C ||
+      CLI.CallConv != CallingConv::Fast || !Caller.hasOptSize() ||
+      STI.isNano() || Caller.hasFnAttribute(Attribute::Naked) ||
+      Caller.hasStructRetAttr() || !CLI.CB)
+    return false;
+
+  const auto *Address = dyn_cast<GlobalAddressSDNode>(CLI.Callee);
+  const Function *Callee = CLI.CB->getCalledFunction();
+  if (!Address || Address->getOffset() || !Callee ||
+      Address->getGlobal() != Callee ||
+      Callee->getCallingConv() != CLI.CallConv ||
+      Callee->hasFnAttribute("interrupt") ||
+      Callee->hasFnAttribute(Attribute::Naked))
+    return false;
+
+  // C and fastcc share argument assignment, RetCC and the public preserved
+  // mask. Private argument registers change that mask even if no value was
+  // assigned to R4..R6. Link selection is independent of CC; LowerCall
+  // already transfers the incoming link to the callee's S3 or S7 as needed.
+  if (getRISCCArgumentRegisterCount(Caller, STI) != 3 ||
+      getRISCCArgumentRegisterCount(*Callee, STI) != 3 ||
+      Callee->hasStructRetAttr())
+    return false;
+  // A void wrapper may discard a scalar in the public caller-clobbered R1.
+  if (Caller.getReturnType()->isVoidTy() && CLI.CB->use_empty() &&
+      (Callee->getReturnType()->isPointerTy() ||
+       (Callee->getReturnType()->isIntegerTy() &&
+        Callee->getReturnType()->getIntegerBitWidth() <=
+            STI.getXLenVT().getSizeInBits())))
+    return true;
+  if (Caller.getReturnType() != Callee->getReturnType())
+    return false;
+  for (auto Kind : {Attribute::SExt, Attribute::ZExt})
+    if (Caller.hasRetAttribute(Kind) != Callee->hasRetAttribute(Kind))
+      return false;
+  return true;
+}
+
 static bool
 isEligibleForSiblingCall(const TargetLowering::CallLoweringInfo &CLI,
                          const MachineFunction &MF, unsigned StackBytes,
@@ -2203,8 +2216,9 @@ isEligibleForSiblingCall(const TargetLowering::CallLoweringInfo &CLI,
                 VA.getLocReg() == RISCC::R6);
       }))
     return false;
-  if (CLI.CallConv != Caller.getCallingConv() ||
-      (CLI.RetTy != Caller.getReturnType() &&
+  if (CLI.CallConv != Caller.getCallingConv() && !canTailCallFastCC(CLI, MF))
+    return false;
+  if ((CLI.RetTy != Caller.getReturnType() &&
        !Caller.getReturnType()->isVoidTy()) ||
       Caller.hasFnAttribute("interrupt"))
     return false;
@@ -2222,8 +2236,6 @@ isEligibleForSiblingCall(const TargetLowering::CallLoweringInfo &CLI,
     return false;
 
   if (StackBytes) {
-    if (!EnableStackArgumentTailCalls)
-      return false;
     for (const CCValAssign &VA : Locs)
       if (VA.isMemLoc() && !matchesIncomingStackArgument(
                                CLI.OutVals[VA.getValNo()], VA, CLI.DAG))

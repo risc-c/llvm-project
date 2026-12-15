@@ -9,8 +9,6 @@
 # RUN:   -verify-machineinstrs %t.rc16.mir -o - | FileCheck %s
 # RUN: llc -enable-new-pm -mtriple=riscc -mcpu=full -start-after=virt-reg-rewriter -stop-after=dead-mi-elimination,3 \
 # RUN:   -verify-machineinstrs %t.rc16.mir -o - | FileCheck %s
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-early-cleanup=false -start-after=virtregrewriter \
-# RUN:   -stop-before=riscc-sreg-allocator -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=OFF
 #
 # Resume immediately after allocation, stopping before target frame planning.
 # The new PM names the two earlier SSA DCE passes as well: the third is here.
@@ -18,10 +16,6 @@
 # Unused rematerialized definitions disappear, while live successor values,
 # volatile accesses, stores and reserved-register writes remain.
 #
-# OFF-LABEL: name: dead_literal
-# OFF: dead $r0 = LDPC %const.0
-# OFF-LABEL: name: preserved_effects
-# OFF: $r4 = LDI32 99
 #
 # CHECK-LABEL: name: dead_literal
 # CHECK: bb.0:

@@ -3,8 +3,6 @@
 # RUN: %python %t/generate.py > %t/input.mir
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=branch-relaxation -verify-machineinstrs %t/input.mir \
 # RUN:   -o - | FileCheck %s
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-pack-literals=false -start-before=branch-relaxation \
-# RUN:   -verify-machineinstrs %t/input.mir -o - | FileCheck %s --check-prefix=OFF
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -start-before=branch-relaxation -verify-machineinstrs -filetype=obj \
 # RUN:   %t/input.mir -o %t/full.o
 # RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -start-before=branch-relaxation -verify-machineinstrs -filetype=obj \
@@ -27,10 +25,6 @@
 # CHECK-NEXT:  .long 858993459
 # CHECK-NOT:   .long 286331153
 # CHECK:       .Lfunc_end
-# OFF-LABEL:   partial_middle:
-# OFF-COUNT-2: .long 286331153
-# OFF-NOT:     .long 286331153
-# OFF:         .Lfunc_end
 
 # Both loads fit after sharing, but moving a word into their common middle
 # gap would extend an unrelated +254 branch by four bytes. Keep both copies.
@@ -39,18 +33,12 @@
 # CHECK:       bnez
 # CHECK:       .long 286331153
 # CHECK:       .Lfunc_end
-# OFF-LABEL:   branch_veto:
-# OFF-COUNT-2: .long 286331153
-# OFF:         .Lfunc_end
 
 # With users farther apart than the total signed LDPC reach, no common pool
 # position is possible even without an intervening branch constraint.
 # CHECK-LABEL: distant_users:
 # CHECK-COUNT-2: .long 286331153
 # CHECK:       .Lfunc_end
-# OFF-LABEL:   distant_users:
-# OFF-COUNT-2: .long 286331153
-# OFF:         .Lfunc_end
 
 #--- generate.py
 print('''--- |

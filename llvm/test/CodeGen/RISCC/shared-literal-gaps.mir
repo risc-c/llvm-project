@@ -1,48 +1,29 @@
 # REQUIRES: riscc-registered-target
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-pack-literals=false -run-pass=riscc-constant-islands \
-# RUN:   -verify-machineinstrs %s -o - | FileCheck %s
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-pack-literals=false -riscc-share-literals=false \
-# RUN:   -run-pass=riscc-constant-islands -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=OFF
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-constant-islands -verify-machineinstrs %s -o - | \
-# RUN:   FileCheck %s --check-prefix=PACK
+# RUN:   FileCheck %s
 
-# Packing additionally removes the jump over the first island, placing the
+# Packing removes the jump over the first island, placing the
 # combined pool after the return. Speed builds retain their existing layout.
 # Empty inline asm remains in place and does not block exact layout.
-# PACK-LABEL: name: share_across_gaps
-# PACK:       BNEZ
-# PACK-NOT:   JMP8
-# PACK:       RETS
-# PACK:       CONSTPOOL_ENTRY
-# PACK-NOT:   CONSTPOOL_ENTRY
-# PACK-LABEL: name: speed
-# PACK:       CONSTPOOL_ENTRY
-# PACK:       CONSTPOOL_ENTRY
-# PACK-LABEL: name: empty_inline_asm
-# PACK:       BNEZ
-# PACK-NOT:   JMP8
-# PACK:       INLINEASM &"", sideeffect mayload maystore
-# PACK:       RETS
-# PACK:       CONSTPOOL_ENTRY
-# PACK-NOT:   CONSTPOOL_ENTRY
-# PACK-LABEL: name: opaque_layout
-# PACK:       CONSTPOOL_ENTRY
-# PACK:       CONSTPOOL_ENTRY
-# PACK-LABEL: name: distant_aligned_block
-# PACK:       CONSTPOOL_ENTRY
-# PACK:       CONSTPOOL_ENTRY
-
-# An empty intervening natural gap must not force a second reachable copy.
 # CHECK-LABEL: name: share_across_gaps
+# CHECK-NOT:   CONSTPOOL_ENTRY
+# CHECK:       BNEZ
+# CHECK-NOT:   JMP8
+# CHECK-NOT:   CONSTPOOL_ENTRY
+# CHECK:       RETS
 # CHECK:       CONSTPOOL_ENTRY
 # CHECK-NOT:   CONSTPOOL_ENTRY
 # CHECK-LABEL: name: speed
 # CHECK:       CONSTPOOL_ENTRY
 # CHECK:       CONSTPOOL_ENTRY
 # CHECK-LABEL: name: empty_inline_asm
-# CHECK:       CONSTPOOL_ENTRY
 # CHECK-NOT:   CONSTPOOL_ENTRY
+# CHECK:       BNEZ
+# CHECK-NOT:   JMP8
 # CHECK:       INLINEASM &"", sideeffect mayload maystore
+# CHECK-NOT:   CONSTPOOL_ENTRY
+# CHECK:       RETS
+# CHECK:       CONSTPOOL_ENTRY
 # CHECK-NOT:   CONSTPOOL_ENTRY
 # CHECK-LABEL: name: opaque_layout
 # CHECK:       CONSTPOOL_ENTRY
@@ -50,12 +31,6 @@
 # CHECK-LABEL: name: distant_aligned_block
 # CHECK:       CONSTPOOL_ENTRY
 # CHECK:       CONSTPOOL_ENTRY
-# OFF-LABEL: name: share_across_gaps
-# OFF:       CONSTPOOL_ENTRY
-# OFF:       CONSTPOOL_ENTRY
-# OFF-LABEL: name: empty_inline_asm
-# OFF:       CONSTPOOL_ENTRY
-# OFF:       CONSTPOOL_ENTRY
 
 --- |
   target triple = "riscc-none-elf"

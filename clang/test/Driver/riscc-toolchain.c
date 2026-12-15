@@ -37,14 +37,6 @@
 // RUN: %clang -### --target=riscc-none-elf -c %s 2>&1 | \
 // RUN:   FileCheck %s --check-prefix=DEFAULT --implicit-check-not='"+adds"' --implicit-check-not='"+vsh"' \
 // RUN:     --implicit-check-not='"+jalz"' --implicit-check-not='"-jalz"'
-// RUN: %clang -### --target=riscc-none-elf -mcpu=nano -mjalz -c %s 2>&1 | \
-// RUN:   FileCheck %s --check-prefix=JALZ --implicit-check-not='"-jalz"'
-// RUN: %clang -### --target=riscc-none-elf -mcpu=min -mjalz -x assembler -c %s 2>&1 | \
-// RUN:   FileCheck %s --check-prefix=JALZ-AS
-// RUN: %clang -### --target=riscc-none-elf -mcpu=sys -mrc32 -mno-jalz -mjalz -flto %s 2>&1 | \
-// RUN:   FileCheck %s --check-prefixes=JALZ,JALZ-LTO --implicit-check-not='"-jalz"'
-// RUN: %clang -### --target=riscc-none-elf -mjalz -mno-jalz -flto=thin %s 2>&1 | \
-// RUN:   FileCheck %s --check-prefix=NO-JALZ --implicit-check-not='+jalz'
 // RUN: not %clang --target=riscc-none-elf -mcpu=invalid -c %s -o %t.o 2>&1 | \
 // RUN:   FileCheck %s --check-prefix=INVALID-CPU
 // RUN: not %clang --target=riscc-none-elf -mcpu=min -mmulhu -c %s -o %t.o 2>&1 | \
@@ -104,13 +96,6 @@
 // RC32: "-target-cpu" "min"
 // RC32-SAME: "-target-feature" "+rc32"
 
-// JALZ: "-cc1"
-// JALZ-SAME: "-target-feature" "+jalz"
-// JALZ-AS: "-cc1as"
-// JALZ-AS-SAME: "-target-feature" "+jalz"
-// JALZ-LTO: "-plugin-opt=-mattr=+jalz,+rc32"
-// NO-JALZ: "-target-feature" "-jalz"
-// NO-JALZ: "-plugin-opt=-mattr=-jalz"
 
 // DEFAULT: "-cc1"
 // DEFAULT-SAME: "-target-cpu" "full"

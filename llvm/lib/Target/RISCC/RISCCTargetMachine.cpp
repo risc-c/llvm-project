@@ -23,7 +23,6 @@
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/IR/Function.h"
 #include "llvm/MC/TargetRegistry.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/KnownBits.h"
@@ -32,12 +31,6 @@
 #include <cmath>
 
 using namespace llvm;
-
-static cl::opt<bool> EnableEarlyCleanup(
-    "riscc-early-cleanup", cl::Hidden, cl::init(true),
-    cl::desc("Remove dead instructions before RISC-C frame planning"));
-
-bool llvm::enableRISCCEarlyCleanup() { return EnableEarlyCleanup; }
 
 extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeRISCCTarget() {
   RegisterTargetMachine<RISCCTargetMachine> X(getTheRISCCTarget());
@@ -123,24 +116,6 @@ MachineFunctionInfo *RISCCTargetMachine::createMachineFunctionInfo(
 }
 
 namespace {
-static cl::opt<bool> EnableNarrowCastCost(
-    "riscc-narrow-cast-cost", cl::Hidden, cl::init(true),
-    cl::desc(
-        "Cost narrow RISC-C extensions using compact instruction sequences"));
-static cl::opt<bool> EnableShiftCallCost(
-    "riscc-shift-call-cost", cl::Hidden, cl::init(true),
-    cl::desc("Charge native RISC-C shift helpers as calls in IR cost queries"));
-static cl::opt<bool> EnableArithmeticCallCost(
-    "riscc-arithmetic-call-cost", cl::Hidden, cl::init(true),
-    cl::desc(
-        "Charge native RISC-C arithmetic helpers as calls in IR cost queries"));
-static cl::opt<bool> EnablePipelineCost(
-    "riscc-pipeline-costs", cl::Hidden, cl::init(true),
-    cl::desc("Use RISC-C scheduling latencies for native multiply and loads"));
-static cl::opt<bool> EnableFunnelCost(
-    "riscc-funnel-cost", cl::Hidden, cl::init(true),
-    cl::desc("Cost RISC-C funnels and rotates using their lowered sequences"));
-
 class RISCCTTIImpl final : public BasicTTIImpl {
   using TTI = TargetTransformInfo;
   bool OptimizeForSize;
@@ -276,7 +251,7 @@ public:
     // supplied by the ABI. Register byte extension uses ANDI/XORI/ADDI;
     // a Full halfword extension uses four eight-bit shifts. Counting each
     // as a single instruction understates duplication and inlining costs.
-    if (!EnableNarrowCastCost || !OptimizeForSize || ST->isNano() ||
+    if (!OptimizeForSize || ST->isNano() ||
         Cost == 0 || Opcode != Instruction::SExt || !Dst->isIntegerTy() ||
         Dst->getIntegerBitWidth() > NativeBits)
       return Cost;
@@ -293,20 +268,20 @@ public:
       TTI::OperandValueInfo Op2Info = {TTI::OK_AnyValue, TTI::OP_None},
       ArrayRef<const Value *> Args = {},
       const Instruction *CxtI = nullptr) const override {
-    if (EnableArithmeticCallCost && Opcode == Instruction::Mul)
+    if (Opcode == Instruction::Mul)
       if (auto Cost = getConstantWideningMulCost(Ty, CostKind, Args, CxtI))
         return *Cost;
     // A native multiply occupies Execute, unlike a one-cycle ALU operation.
     // Keep code size in instruction units and let constants retain their
     // separate folding/strength-reduction costs. Query the scheduling model
     // rather than duplicating its latency or resource occupancy here.
-    if (EnablePipelineCost && ST->getSchedModel().hasInstrSchedModel() &&
+    if (ST->getSchedModel().hasInstrSchedModel() &&
         ST->hasMul() && Opcode == Instruction::Mul &&
         Ty->isIntegerTy(NativeBits) && CostKind != TTI::TCK_CodeSize &&
         !Op1Info.isConstant() && !Op2Info.isConstant() &&
         llvm::none_of(Args, [](const Value *V) { return isa<Constant>(V); }))
       return getNativeExecutionCost(RISCC::MUL, CostKind);
-    if (EnableArithmeticCallCost && Ty->isIntegerTy(NativeBits) &&
+    if (Ty->isIntegerTy(NativeBits) &&
         Args.size() == 2 && !isa<Constant>(Args[0]) &&
         !isa<Constant>(Args[1])) {
       // Match the native-width operation actions. Constant multiplication
@@ -343,7 +318,7 @@ public:
       // Charge larger variable shifts for call or loop overhead, preserving
       // the existing costs of constants and very short (0..3) inline loops.
       // Moderately bounded loops must not be treated as single ALU ops.
-      if (EnableShiftCallCost && UseShiftHelper && !isa<Constant>(Args[1]) &&
+      if (UseShiftHelper && !isa<Constant>(Args[1]) &&
           !computeKnownBits(Args[1], DL, nullptr, CxtI).getMaxValue().ule(3)) {
         return getBinaryHelperCost(Ty, CostKind);
       }
@@ -361,7 +336,7 @@ public:
     // instruction. Their dependent use has the machine model's load latency;
     // their throughput and size still cost one instruction. Do not apply a
     // single-load estimate to wider, unaligned or unsupported types, or Nano.
-    if (EnablePipelineCost && ST->getSchedModel().hasInstrSchedModel() &&
+    if (ST->getSchedModel().hasInstrSchedModel() &&
         Opcode == Instruction::Load && CostKind == TTI::TCK_Latency &&
         Ty->isIntegerTy() &&
         (Ty->isIntegerTy(8) || Ty->isIntegerTy(16) ||
@@ -378,7 +353,7 @@ public:
     Intrinsic::ID ID = ICA.getID();
     Type *Ty = ICA.getReturnType();
     ArrayRef<const Value *> Args = ICA.getArgs();
-    if (!EnableFunnelCost || ST->isNano() ||
+    if (ST->isNano() ||
         (ID != Intrinsic::fshl && ID != Intrinsic::fshr) ||
         !Ty->isIntegerTy(NativeBits) || Args.size() != 3)
       return BasicTTIImpl::getIntrinsicInstrCost(ICA, CostKind);
@@ -466,15 +441,14 @@ public:
   void addPostRewrite() override {
     // Rematerialization can leave unused original definitions. Remove them
     // before planning spill-cache registers and callee-save/frame storage.
-    if (getOptLevel() != CodeGenOptLevel::None && enableRISCCEarlyCleanup())
+    if (getOptLevel() != CodeGenOptLevel::None)
       addPass(&DeadMachineInstructionElimID);
     addPass(createRISCCSRegAllocatorLegacyPass());
   }
   void addPreSched2() override {
     if (getOptLevel() != CodeGenOptLevel::None) {
       addPass(createRISCCPostRAOptimizeLegacyPass());
-      if (enableRISCCConstantBranches())
-        addPass(&UnreachableMachineBlockElimID);
+      addPass(&UnreachableMachineBlockElimID);
     }
   }
   void addPreEmitPass() override {

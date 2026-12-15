@@ -1,31 +1,29 @@
 ; REQUIRES: riscc-registered-target
 ; RUN: split-file %s %t
-; RUN: llc -mtriple=riscc -mcpu=full -riscc-private-arg-registers=6 -stop-after=riscc-call-policy %t/eligible.ll -o - \
+; RUN: llc -mtriple=riscc -mcpu=full -stop-after=riscc-call-policy %t/eligible.ll -o - \
 ; RUN:   | FileCheck %s --check-prefixes=POLICY,RC16
 ; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -stop-after=riscc-call-policy %t/eligible.ll -o - | FileCheck %s \
 ; RUN:   --check-prefixes=POLICY,RC32
-; RUN: llc -enable-new-pm -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-private-arg-registers=6 \
+; RUN: llc -enable-new-pm -mtriple=riscc -mcpu=full -mattr=+rc32 \
 ; RUN:   -stop-after=riscc-call-policy %t/eligible.ll -o - | FileCheck %s --check-prefixes=POLICY,RC32
-; RUN: llc -mtriple=riscc -mcpu=full -riscc-private-arg-registers=3 -stop-after=riscc-call-policy %t/eligible.ll -o - \
-; RUN:   | FileCheck %s --check-prefix=OFF --implicit-check-not=riscc-private-reg-args
 ; RUN: llc -mtriple=riscc -mcpu=full -verify-machineinstrs %t/eligible.ll -o - | FileCheck %s --check-prefix=ASM
-; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-private-arg-registers=6 -verify-machineinstrs %t/eligible.ll \
+; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -verify-machineinstrs %t/eligible.ll \
 ; RUN:   -o - | FileCheck %s --check-prefix=ASM
-; RUN: llc -enable-new-pm -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-private-arg-registers=6 -verify-machineinstrs \
+; RUN: llc -enable-new-pm -mtriple=riscc -mcpu=full -mattr=+rc32 -verify-machineinstrs \
 ; RUN:   %t/eligible.ll -o - | FileCheck %s --check-prefix=ASM
-; RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -riscc-private-arg-registers=6 -verify-machineinstrs %t/eligible.ll \
+; RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -verify-machineinstrs %t/eligible.ll \
 ; RUN:   -o %t/min.s
-; RUN: llc -mtriple=riscc -mcpu=nano -riscc-private-arg-registers=6 -verify-machineinstrs %t/eligible.ll -o - | \
+; RUN: llc -mtriple=riscc -mcpu=nano -verify-machineinstrs %t/eligible.ll -o - | \
 ; RUN:   FileCheck %s --check-prefix=NANO
-; RUN: llc -mtriple=riscc -mcpu=nano -riscc-private-arg-registers=6 -stop-after=finalize-isel -verify-machineinstrs \
+; RUN: llc -mtriple=riscc -mcpu=nano -stop-after=finalize-isel -verify-machineinstrs \
 ; RUN:   %t/eligible.ll -o - | FileCheck %s --check-prefix=NANO-MASK
-; RUN: llc -mtriple=riscc -mcpu=full -riscc-private-arg-registers=6 -stop-after=finalize-isel -verify-machineinstrs \
+; RUN: llc -mtriple=riscc -mcpu=full -stop-after=finalize-isel -verify-machineinstrs \
 ; RUN:   %t/eligible.ll -o - | FileCheck %s --check-prefix=MASK
-; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-private-arg-registers=6 -stop-after=finalize-isel \
+; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -stop-after=finalize-isel \
 ; RUN:   -verify-machineinstrs %t/eligible.ll -o - | FileCheck %s --check-prefix=MASK
-; RUN: llc -mtriple=riscc -mcpu=full -riscc-private-arg-registers=6 -stop-after=riscc-call-policy %t/ineligible.ll \
+; RUN: llc -mtriple=riscc -mcpu=full -stop-after=riscc-call-policy %t/ineligible.ll \
 ; RUN:   -o - | FileCheck %s --check-prefix=GUARD --implicit-check-not=riscc-private-reg-args
-; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-private-arg-registers=6 -stop-after=riscc-call-policy \
+; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -stop-after=riscc-call-policy \
 ; RUN:   %t/ineligible.ll -o - | FileCheck %s --check-prefix=GUARD --implicit-check-not=riscc-private-reg-args
 
 ; Only a closed, size-optimized direct interface gets additional registers.
@@ -40,7 +38,6 @@
 ; POLICY: attributes #[[FOUR]] = { noinline optsize {{.*}}"riscc-private-reg-args"="4"
 ; POLICY: attributes #[[SIX]] = { noinline optsize {{.*}}"riscc-private-reg-args"="6"
 ; POLICY: attributes #[[FIVE]] = { noinline optsize {{.*}}"riscc-private-reg-args"="5"
-; OFF: define internal i16 @four(
 
 ; The fourth argument is used directly, without saving a supposedly preserved
 ; R4 or loading it from the stack. The same holds for R4..R6 in the six-arg leaf.

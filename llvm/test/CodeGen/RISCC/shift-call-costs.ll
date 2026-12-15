@@ -15,8 +15,6 @@
 ; RUN: sed -e 's/i16/i32/g' -e 's/p:16:16/p:32:32/g' %s | opt -mtriple=riscc -mcpu=full -mattr=+rc32 \
 ; RUN:   -codegen-opt-level=2 -passes='print<cost-model>' -cost-kind=code-size -disable-output - 2>&1 | FileCheck %s \
 ; RUN:   --check-prefix=SIZE32
-; RUN: opt -mtriple=riscc -mcpu=full -codegen-opt-level=2 -riscc-shift-call-cost=false -passes='print<cost-model>' \
-; RUN:   -cost-kind=size-latency -disable-output %s 2>&1 | FileCheck %s --check-prefix=OFF
 
 target datalayout = "e-p:16:16"
 
@@ -51,8 +49,6 @@ define i16 @native_shifts(i16 %x, i16 %count) {
 ; SIZE32: cost of 1 for instruction: %d = shl
 ; SIZE32: cost of 4 for instruction: %e = shl
 ; SIZE32: cost of 1 for instruction: %f = shl
-; OFF-LABEL: function 'native_shifts'
-; OFF: cost of 1 for instruction: %a = shl
   %a = shl i16 %x, %count
   %b = lshr i16 %x, %count
   %c = ashr i16 %x, %count
@@ -80,8 +76,6 @@ define i16 @size_shift(i16 %x, i16 %count) optsize {
 ; SimplifyCFG deliberately permits a single expensive instruction, so include
 ; a dependent add to exercise its aggregate speculation budget.
 ; RUN: opt -mtriple=riscc -mcpu=full -codegen-opt-level=2 -passes=simplifycfg -S %s | FileCheck %s --check-prefix=CFG
-; RUN: opt -mtriple=riscc -mcpu=full -codegen-opt-level=2 -riscc-shift-call-cost=false -passes=simplifycfg -S %s | \
-; RUN:   FileCheck %s --check-prefix=CFG-OFF
 ; RUN: opt -mtriple=riscc -mcpu=full -codegen-opt-level=2 -passes='default<O2>' -S %s | llc -mtriple=riscc -mcpu=full \
 ; RUN:   -verify-machineinstrs | FileCheck %s --check-prefix=ASM
 define i16 @guarded(i16 %x, i16 %count, i1 %take) {
@@ -90,9 +84,6 @@ define i16 @guarded(i16 %x, i16 %count, i1 %take) {
 ; CFG: shift:
 ; CFG-NEXT: %shifted = lshr
 ; CFG-NOT: select
-; CFG-OFF-LABEL: define i16 @guarded
-; CFG-OFF-NOT: br i1
-; CFG-OFF: select i1 %take
 ; ASM-LABEL: guarded:
 ; ASM-NOT: jall
 ; ASM: bnez [[SHIFT:.LBB[0-9_]+]]

@@ -1,13 +1,10 @@
 ; REQUIRES: riscc-registered-target
-; RUN: llc -mtriple=riscc-none-elf -mcpu=full -O2 -riscc-shrink-wrap -verify-machineinstrs < %s | FileCheck %s \
+; RUN: llc -mtriple=riscc-none-elf -mcpu=full -O2 -verify-machineinstrs < %s | FileCheck %s \
 ; RUN:   --check-prefixes=RC16
 ; RUN: sed -e 's/i16/i32/g' -e 's/p:16:16/p:32:32/g' %s | llc -mtriple=riscc-none-elf -mcpu=full -mattr=+rc32 -O2 \
-; RUN:   -riscc-shrink-wrap -verify-machineinstrs -o - | FileCheck %s --check-prefixes=RC32
-; RUN: llc -mtriple=riscc-none-elf -mcpu=nano -O2 -riscc-shrink-wrap -verify-machineinstrs < %s | FileCheck %s \
+; RUN:   -verify-machineinstrs -o - | FileCheck %s --check-prefixes=RC32
+; RUN: llc -mtriple=riscc-none-elf -mcpu=nano -O2 -verify-machineinstrs < %s | FileCheck %s \
 ; RUN:   --check-prefix=NANO
-; RUN: llc -mtriple=riscc-none-elf -mcpu=full -O2 -riscc-shrink-wrap=false -verify-machineinstrs < %s | FileCheck %s \
-; RUN:   --check-prefix=DISABLED
-
 target datalayout = "e-p:16:16"
 target triple = "riscc-none-elf"
 
@@ -58,11 +55,6 @@ define i16 @hot_cold(i16 %x, i1 %take) nounwind {
 ; NANO: st r7, [r6 + 0]
 ; NANO: ldi16 r0, callee
 ; NANO: jalr r7, r0
-; DISABLED-LABEL: hot_cold:
-; DISABLED: addi r7, -2
-; DISABLED: mfs r0, s3
-; DISABLED: st r0, [r7 + 0]
-; DISABLED: beqz
   br i1 %take, label %fast, label %cold, !prof !0
 fast:
   ret i16 %x

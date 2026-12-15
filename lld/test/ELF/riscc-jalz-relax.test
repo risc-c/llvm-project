@@ -1,0 +1,118 @@
+# REQUIRES: riscc
+# RUN: rm -rf %t && split-file %s %t && cd %t
+# RUN: llvm-mc -triple=riscc -mcpu=full -filetype=obj calls.s -o calls.o
+# RUN: llvm-mc -triple=riscc -mcpu=full -filetype=obj functions.s -o functions.o
+# RUN: ld.lld -r calls.o functions.o -o partial.o
+# RUN: llvm-readobj -r partial.o | FileCheck %s --check-prefix=MARK
+# RUN: ld.lld --emit-relocs -T order.ld partial.o -o compact
+# RUN: llvm-objdump -dr --no-show-raw-insn compact | FileCheck %s --check-prefix=SHORT
+# RUN: ld.lld --no-relax -T order.ld calls.o functions.o -o fixed
+# RUN: llvm-objdump -d --no-show-raw-insn fixed | FileCheck %s --check-prefix=LONG
+# RUN: ld.lld -Ttext=512 calls.o functions.o -o full
+# RUN: llvm-objdump -d --no-show-raw-insn full | FileCheck %s --check-prefix=LONG
+# RUN: llvm-mc -triple=riscc -mcpu=full -mattr=+rc32 -filetype=obj pools.s -o pools.o
+# RUN: ld.lld -Ttext=0 pools.o -o pools
+# RUN: llvm-objdump -d --no-show-raw-insn pools | FileCheck %s --check-prefix=POOL
+
+# MARK-COUNT-2: R_RISCC_RELAX_JALZ callee
+# SHORT-LABEL: <_start>:
+# SHORT:      bnez .+6
+# SHORT:      jalz 510
+# SHORT:      R_RISCC_JALZ8 callee
+# SHORT:      jalz 510
+# SHORT:      R_RISCC_JALZ8 callee
+# SHORT:      jall s3,
+# SHORT:      jall s7, 510
+# SHORT-COUNT-3: jall s7, 516
+# SHORT-LABEL: <public>:
+# SHORT-NEXT: 202:
+# SHORT-LABEL: <step>:
+# SHORT-NEXT: 204: ret s7
+# LONG-LABEL: <_start>:
+# LONG:      bnez .+10
+# LONG-NEXT: jall s7,
+# LONG-NEXT: jall s7,
+# LONG-NEXT: jall s3,
+# LONG-NEXT: jall s7,
+
+#--- order.ld
+SECTIONS {
+  .text 0 : {
+    *(.text.start)
+    . = 510;
+    HIDDEN(__riscc_jalz_candidates = .);
+    *(.text.*)
+  }
+}
+#--- calls.s
+.section .text.start,"ax",@progbits
+.globl _start
+_start:
+  bnez .Lend
+.Lfirst:
+  .reloc .Lfirst, R_RISCC_RELAX_JALZ, callee
+  jall s7, callee
+.Lsecond:
+  .reloc .Lsecond, R_RISCC_RELAX_JALZ, callee
+  jall s7, callee
+.Lend:
+  jall s3, public
+  jall s7, callee
+  .rept 3
+  .reloc ., R_RISCC_RELAX_JALZ, step
+  jall s7, step
+  .endr
+  ret s3
+#--- functions.s
+.section .text.public,"ax",@progbits
+.global public
+public:
+  nop
+  .reloc .-2, R_RISCC_NONE, step
+.section .text.step,"ax",@progbits
+.global step
+.type step,@function
+step:
+  ret s7
+.section .text.callee,"ax",@progbits
+.global callee
+.hidden callee
+.type callee,@function
+callee:
+  nop
+  ret s7
+.size callee, .-callee
+
+# An unmarked word separates the first call from the two that can shrink
+# together. The LDPC must still reach a four-byte-aligned literal.
+# POOL-LABEL: <_start>:
+# POOL:      jall s7, 0
+# POOL-NEXT: ldpc r1, .+4
+# POOL-NEXT: jmp8 .+6
+# POOL:      jalz 0
+# POOL-NEXT: jalz 0
+# POOL-NEXT: ret s3
+#--- pools.s
+.text
+.p2align 2
+.global _start
+_start:
+  .reloc _start, R_RISCC_RELAX_JALZ, .Ltarget
+  ldpc r0, .Ltarget
+  jalr s7, r0
+  ldpc r1, .Ldata
+  jmp8 .Lafter
+.Ldata:
+  .long 123
+.Lafter:
+  .reloc .Lafter, R_RISCC_RELAX_JALZ, .Ltarget
+  ldpc r0, .Ltarget
+  jalr s7, r0
+.Llast:
+  .reloc .Llast, R_RISCC_RELAX_JALZ, .Ltarget
+  ldpc r0, .Ltarget
+  jalr s7, r0
+  ret s3
+.p2align 2
+.Ltarget:
+  .long call_target(_start)

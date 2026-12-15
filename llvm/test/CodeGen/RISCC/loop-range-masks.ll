@@ -3,9 +3,6 @@
 ; RUN: llc -mtriple=riscc -mcpu=min -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=RC16
 ; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=RC32
 ; RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=RC32
-; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-loop-range-masks=false %s -o - | FileCheck %s \
-; RUN:   --check-prefix=OFF
-
 ; The induction variable is 0..2, even though ordinary per-block DAG known
 ; bits cannot see the backedge bound. Removing its mask must not require any
 ; width-specific implementation or a different shift-helper calling convention.
@@ -30,8 +27,6 @@ define void @bounded32(i32 %v, ptr %out) optsize {
 ; RC32-LABEL: bounded32:
 ; RC32-NOT:   andi {{r[0-6]}}, 31
 ; RC32:       .size bounded32,
-; OFF-LABEL:  bounded32:
-; OFF:        andi {{r[0-6]}}, 31
 entry:
   br label %loop
 loop:

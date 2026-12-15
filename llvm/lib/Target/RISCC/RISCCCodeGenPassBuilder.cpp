@@ -69,15 +69,14 @@ public:
   void addPostRewrite(PassManagerWrapper &PMW) const {
     // Match the legacy pipeline: discard unused rematerialized definitions
     // before the spill-cache and frame planners observe their register uses.
-    if (getOptLevel() != CodeGenOptLevel::None && enableRISCCEarlyCleanup())
+    if (getOptLevel() != CodeGenOptLevel::None)
       addMachineFunctionPass(DeadMachineInstructionElimPass(), PMW);
     addMachineFunctionPass(RISCCSRegAllocatorPass(), PMW);
   }
   void addPreSched2(PassManagerWrapper &PMW) const {
     if (getOptLevel() != CodeGenOptLevel::None) {
       addMachineFunctionPass(RISCCPostRAOptimizePass(), PMW);
-      if (enableRISCCConstantBranches())
-        addMachineFunctionPass(UnreachableMachineBlockElimPass(), PMW);
+      addMachineFunctionPass(UnreachableMachineBlockElimPass(), PMW);
     }
   }
   void addPreEmitPass(PassManagerWrapper &PMW) const {

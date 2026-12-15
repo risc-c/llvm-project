@@ -24,7 +24,6 @@ class RISCCSubtarget final : public RISCCGenSubtargetInfo {
   bool HasSys = false;
   bool HasIFLUSH = false;
   bool HasLongJall = false;
-  bool HasJalz = false;
   bool HasWideShift = false;
   bool HasMul = false;
   bool HasMulhu = false;
@@ -48,7 +47,6 @@ public:
   bool hasSys() const { return HasSys; }
   bool hasIFLUSH() const { return HasIFLUSH; }
   bool hasLongJall() const { return HasLongJall; }
-  bool hasJalz() const { return HasJalz; }
   bool hasWideShift() const { return HasWideShift; }
   bool hasMul() const { return HasMul; }
   bool hasMulhu() const { return HasMulhu; }

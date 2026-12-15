@@ -28,9 +28,6 @@
 ; RUN: sed -e 's/i16/i32/g' -e 's/p:16:16/p:32:32/g' %s | opt -mtriple=riscc -mcpu=full -mattr=+rc32,+mdu \
 ; RUN:   -codegen-opt-level=2 -passes='print<cost-model>' -cost-kind=size-latency -disable-output - 2>&1 | \
 ; RUN:   FileCheck %s --check-prefixes=MDU32
-; RUN: opt -mtriple=riscc -mcpu=full -codegen-opt-level=2 -riscc-arithmetic-call-cost=false \
-; RUN:   -passes='print<cost-model>' -cost-kind=size-latency -disable-output %s 2>&1 | FileCheck %s \
-; RUN:   --check-prefixes=OFF
 
 target datalayout = "e-p:16:16"
 
@@ -111,12 +108,6 @@ define i16 @native_arithmetic(i16 %x, i16 %y) {
 ; MDU32: cost of 10 for instruction: %srem = srem
 ; MDU32: cost of 4 for instruction: %urem = urem
 ; MDU32: cost of 3 for instruction: %mul = mul
-; OFF-LABEL: function 'native_arithmetic'
-; OFF: cost of 4 for instruction: %sdiv = sdiv
-; OFF: cost of 4 for instruction: %udiv = udiv
-; OFF: cost of 4 for instruction: %srem = srem
-; OFF: cost of 4 for instruction: %urem = urem
-; OFF: cost of 3 for instruction: %mul = mul
   %sdiv = sdiv i16 %x, %y
   %udiv = udiv i16 %x, %y
   %srem = srem i16 %x, %y
@@ -199,17 +190,12 @@ define i16 @constant_arithmetic(i16 %x) {
 ; A helper-priced multiply plus a dependent add is not speculated by
 ; SimplifyCFG. Disabling the target arithmetic-call cost restores speculation.
 ; RUN: opt -mtriple=riscc -mcpu=min -codegen-opt-level=2 -passes=simplifycfg -S %s | FileCheck %s --check-prefix=CFG
-; RUN: opt -mtriple=riscc -mcpu=min -codegen-opt-level=2 -riscc-arithmetic-call-cost=false -passes=simplifycfg -S %s \
-; RUN:   | FileCheck %s --check-prefix=CFG-OFF
 define i16 @guarded_mul(i16 %x, i16 %y, i1 %take) {
 ; CFG-LABEL: define i16 @guarded_mul
 ; CFG: br i1 %take,
 ; CFG: mul:
 ; CFG-NEXT: %product = mul i16 %x, %y
 ; CFG-NOT: select
-; CFG-OFF-LABEL: define i16 @guarded_mul
-; CFG-OFF-NOT: br i1
-; CFG-OFF: select i1 %take
 entry:
   br i1 %take, label %mul, label %done
 mul:

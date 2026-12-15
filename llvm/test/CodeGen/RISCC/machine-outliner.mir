@@ -18,6 +18,35 @@
 # RUN:   -enable-machine-outliner=always -run-pass=machine-outliner -verify-machineinstrs -o - | FileCheck %s \
 # RUN:   --check-prefix=DISABLED
 
+# RUN: llc -mtriple=riscc-none-elf -mcpu=full -enable-ipra=false -enable-machine-outliner=always \
+# RUN:   -riscc-jalz-regions -start-before=machine-outliner -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=LOW
+# LOW-COUNT-3: jalz OUTLINED_FUNCTION_0
+# LOW-LABEL: negative_r0_liveout:
+# LOW: jalz OUTLINED_FUNCTION_0
+# LOW-LABEL: negative_s3_liveout:
+# LOW-NOT: jalz
+# LOW-LABEL: negative_loop:
+# LOW: jalz OUTLINED_FUNCTION_0
+# LOW: .section .text.zentry.OUTLINED_FUNCTION_0
+# LOW-LABEL: OUTLINED_FUNCTION_0:
+# LOW: ret s7
+
+# Compact regions can use R0 with IPRA. S7 must be dead even when its only
+# use is in a successor whose live-ins omit the reserved link register.
+# RUN: sed '/^name: outline_c$/,/^\.\.\.$/ { s/\$s3/\$s7/g; s/^    RETS/  bb.1:\n    liveins: $r1\n    LINK_S7_RET/; }' %s | \
+# RUN:   llc -x mir -mtriple=riscc-none-elf -mcpu=full -enable-ipra=true -riscc-jalz-regions \
+# RUN:   -enable-machine-outliner=always -run-pass=machine-outliner -verify-machineinstrs -o - | FileCheck %s --check-prefix=REGION
+# REGION-LABEL: name: outline_a
+# REGION:       JALZ @OUTLINED_FUNCTION_0
+# REGION-LABEL: name: outline_c
+# REGION-NOT:   JALZ
+# REGION:       LINK_S7_RET
+# REGION-LABEL: name: negative_r0_liveout
+# REGION:       JALZ @OUTLINED_FUNCTION_0
+# REGION-LABEL: name: negative_s3_liveout
+# REGION-NOT:   JALZ
+# REGION:       $r2 = MFS $s7
+
 # The repeated region is a compact, side-effect-free R1/R2 computation.  R0
 # and S7 are dead across it, so the target can use them for the private link.
 # FULL-LABEL: name: outline_a
@@ -54,7 +83,7 @@
 # MIN:       RET $s7
 # MIN-NOT:   OUTLINED_FUNCTION_1
 
-# IPRA and Nano globally disable the RISCC outliner, including the positives.
+# IPRA disables non-region outlining. Nano never outlines.
 # DISABLED-LABEL: name: outline_a
 # DISABLED-NOT:   OUTLINED_FUNCTION
 # DISABLED-LABEL: name: outline_b

@@ -1,8 +1,8 @@
 # REQUIRES: riscc-registered-target
-# RUN: llc -mtriple=riscc -mcpu=full -riscc-branch-copy-paths -run-pass=riscc-postra-optimize -verify-machineinstrs \
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs \
 # RUN:   %s -o - | FileCheck %s
 # RUN: sed -e 's/\bMOV\b/MOV32/g' -e 's/\bLD\b/LD32/g' -e 's/\bST\b/ST32/g' -e 's/\bLDI\b/LDI32/g' \
-# RUN:   -e 's/(s16)/(s32)/g' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-branch-copy-paths \
+# RUN:   -e 's/(s16)/(s32)/g' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 \
 # RUN:   -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s
 
 # The producer writes R0 directly. The successor's existing handoff moves

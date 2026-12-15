@@ -16,8 +16,6 @@ def FeatureSys : SubtargetFeature<"sys", "HasSys", "true",
   "Enable interrupt and system instructions">;
 def FeatureIFLUSH : SubtargetFeature<"iflush", "HasIFLUSH", "true",
   "Enable the optional instruction-cache flush instruction">;
-def FeatureJalz : SubtargetFeature<"jalz", "HasJalz", "true",
-  "Select compact absolute calls for zero-page functions">;
 def FeatureLongJall : SubtargetFeature<"jall", "HasLongJall", "true",
   "Enable the two-word JALL/JMPL control transfers">;
 def FeatureWideShift : SubtargetFeature<"wide-shift", "HasWideShift", "true",

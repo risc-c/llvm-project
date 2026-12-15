@@ -15,6 +15,8 @@ namespace llvm {
 class RISCCSubtarget;
 class RISCCFrameLowering final : public TargetFrameLowering {
   const RISCCSubtarget &STI;
+  void restoreInline(MachineBasicBlock &, MachineBasicBlock::iterator,
+                     ArrayRef<CalleeSavedInfo>, const TargetRegisterInfo *) const;
   bool hasFPImpl(const MachineFunction &) const override { return false; }
 
 public:
@@ -28,6 +30,10 @@ public:
   bool
   assignCalleeSavedSpillSlots(MachineFunction &, const TargetRegisterInfo *,
                               std::vector<CalleeSavedInfo> &) const override;
+  bool spillCalleeSavedRegisters(MachineBasicBlock &,
+                                 MachineBasicBlock::iterator,
+                                 ArrayRef<CalleeSavedInfo>,
+                                 const TargetRegisterInfo *) const override;
   bool restoreCalleeSavedRegisters(MachineBasicBlock &,
                                    MachineBasicBlock::iterator,
                                    MutableArrayRef<CalleeSavedInfo>,

@@ -1,11 +1,11 @@
 ; REQUIRES: riscc-registered-target
-; RUN: llc -mtriple=riscc-none-elf -mcpu=full -riscc-wide-mul-cost -verify-machineinstrs < %s | FileCheck %s \
+; RUN: llc -mtriple=riscc-none-elf -mcpu=full -verify-machineinstrs < %s | FileCheck %s \
 ; RUN:   --check-prefixes=FULL,RC16FULL
-; RUN: llc -mtriple=riscc-none-elf -mcpu=min -riscc-wide-mul-cost -verify-machineinstrs < %s | FileCheck %s \
+; RUN: llc -mtriple=riscc-none-elf -mcpu=min -verify-machineinstrs < %s | FileCheck %s \
 ; RUN:   --check-prefixes=MIN,RC16MIN
-; RUN: sed 's/p:16:16/p:32:32/' %s | llc -mtriple=riscc-none-elf -mcpu=full -mattr=+rc32 -riscc-wide-mul-cost \
+; RUN: sed 's/p:16:16/p:32:32/' %s | llc -mtriple=riscc-none-elf -mcpu=full -mattr=+rc32 \
 ; RUN:   -verify-machineinstrs | FileCheck %s --check-prefixes=FULL,RC32FULL
-; RUN: sed 's/p:16:16/p:32:32/' %s | llc -mtriple=riscc-none-elf -mcpu=min -mattr=+rc32 -riscc-wide-mul-cost \
+; RUN: sed 's/p:16:16/p:32:32/' %s | llc -mtriple=riscc-none-elf -mcpu=min -mattr=+rc32 \
 ; RUN:   -verify-machineinstrs | FileCheck %s --check-prefixes=MIN,RC32MIN
 
 target datalayout = "e-m:e-p:16:16-i8:8-i16:16-i32:16-i64:32-n8:16-S16"

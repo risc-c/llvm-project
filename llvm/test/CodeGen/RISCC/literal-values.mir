@@ -1,9 +1,9 @@
 # REQUIRES: riscc-registered-target
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-literal-values -run-pass=riscc-postra-optimize \
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize \
 # RUN:   -verify-machineinstrs %s -o - | FileCheck %s
 # RUN: sed -e 's/\bMOV32\b/MOV/g' -e 's/\bLD32\b/LD/g' -e 's/\bADDI32\b/ADDI/g' -e 's/\bCALL32\b/CALL/g' \
 # RUN:   -e 's/(s32)/(s16)/g' -e 's/i32 65535/i16 255/g' -e 's/i32 65536/i16 256/g' %s | llc -x mir -mtriple=riscc \
-# RUN:   -mcpu=full -riscc-literal-values -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s
+# RUN:   -mcpu=full -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s
 
 # Literal-pool contents are immutable, unlike ordinary loads. The constant
 # identity also survives a copy and a native-width immediate adjustment.

@@ -23,20 +23,12 @@
 #include "llvm/CodeGen/MachineLoopInfo.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/MathExtras.h"
 
 using namespace llvm;
 
 #define DEBUG_TYPE "riscc-adds"
-
-static cl::opt<bool> EnableAddsPlacement(
-    "riscc-adds-placement", cl::Hidden, cl::init(true),
-    cl::desc("Place addend live ranges in S registers before GPR allocation"));
-static cl::opt<bool> EnableAddsMixedUses(
-    "riscc-adds-mixed-uses", cl::Hidden, cl::init(true),
-    cl::desc("Allow profitable GPR reloads within an S-register live range"));
 
 RISCCSRegLiveness::RISCCSRegLiveness(const MachineFunction &MF,
                                      const TargetRegisterInfo &TRI,
@@ -371,7 +363,7 @@ public:
 // consumers share local GPR copies, paid for by repeated ADD uses.
 bool llvm::placeRISCCAddsOperands(MachineFunction &MF) {
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
-  if (!STI.hasAdds() || !EnableAddsPlacement || MF.getFunction().hasOptSize())
+  if (!STI.hasAdds() || MF.getFunction().hasOptSize())
     return false;
   auto &MRI = MF.getRegInfo();
   const auto &TII = *STI.getInstrInfo();
@@ -446,8 +438,6 @@ bool llvm::placeRISCCAddsOperands(MachineFunction &MF) {
   auto Score = [&](const Candidate &C) -> uint64_t {
     uint64_t AddsWeight = 0, Cost = Frequency(*C.Def);
     auto Reloads = ReloadRanges(C);
-    if (!EnableAddsMixedUses && !Reloads.empty())
-      return 0;
     for (auto &[BB, Range] : Reloads)
       if (BB != C.Def->getParent())
         Cost = SaturatingAdd(Cost, MBFI.getBlockFreq(BB).getFrequency());

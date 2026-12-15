@@ -1,5 +1,5 @@
 ; REQUIRES: riscc-registered-target
-; RUN: llc -mtriple=riscc-none-elf -mcpu=full -O2 -riscc-shrink-wrap=true -verify-machineinstrs < %s | FileCheck %s \
+; RUN: llc -mtriple=riscc-none-elf -mcpu=full -O2 -verify-machineinstrs < %s | FileCheck %s \
 ; RUN:   --check-prefix=UW
 
 target datalayout = "e-p:16:16"

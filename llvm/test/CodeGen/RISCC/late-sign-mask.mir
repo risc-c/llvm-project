@@ -1,22 +1,20 @@
 # REQUIRES: riscc-registered-target
 # RUN: split-file %s %t
 # RUN: %python %t/generate.py 32 8 > %t/rc32.mir
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-late-sign-mask -run-pass=riscc-return-optimize \
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-return-optimize \
 # RUN:   -verify-machineinstrs %t/rc32.mir -o - | FileCheck %s --check-prefix=MASK
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-late-sign-mask=false -run-pass=riscc-return-optimize \
-# RUN:   -verify-machineinstrs %t/rc32.mir -o - | FileCheck %s --check-prefix=OFF
 # RUN: %python %t/generate.py 16 1 > %t/rc16-min.mir
-# RUN: llc -mtriple=riscc -mcpu=min -riscc-late-sign-mask -run-pass=riscc-return-optimize -verify-machineinstrs \
+# RUN: llc -mtriple=riscc -mcpu=min -run-pass=riscc-return-optimize -verify-machineinstrs \
 # RUN:   %t/rc16-min.mir -o - | FileCheck %s --check-prefix=MASK
 # RUN: %python %t/generate.py 32 1 > %t/rc32-min.mir
-# RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -riscc-late-sign-mask -run-pass=riscc-return-optimize \
+# RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -run-pass=riscc-return-optimize \
 # RUN:   -verify-machineinstrs %t/rc32-min.mir -o - | FileCheck %s --check-prefix=MASK
-# RUN: llc -mtriple=riscc -mcpu=sys -mattr=+rc32 -riscc-late-sign-mask -run-pass=riscc-return-optimize \
+# RUN: llc -mtriple=riscc -mcpu=sys -mattr=+rc32 -run-pass=riscc-return-optimize \
 # RUN:   -verify-machineinstrs %t/rc32-min.mir -o - | FileCheck %s --check-prefix=MASK
-# RUN: llc -mtriple=riscc -mcpu=nano -riscc-late-sign-mask -run-pass=riscc-return-optimize -verify-machineinstrs \
+# RUN: llc -mtriple=riscc -mcpu=nano -run-pass=riscc-return-optimize -verify-machineinstrs \
 # RUN:   %t/rc16-min.mir -o - | FileCheck %s --check-prefix=OFF
 # RUN: %python %t/generate.py 16 8 > %t/rc16-full.mir
-# RUN: llc -mtriple=riscc -mcpu=full -riscc-late-sign-mask -run-pass=riscc-return-optimize -verify-machineinstrs \
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs \
 # RUN:   %t/rc16-full.mir -o - | FileCheck %s --check-prefix=OFF
 
 # Use a dead volatile register without destroying the original source.

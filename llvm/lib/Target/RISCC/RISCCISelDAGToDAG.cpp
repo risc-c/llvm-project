@@ -12,18 +12,20 @@
 #include "RISCCMatInt.h"
 #include "RISCCSubtarget.h"
 #include "RISCCTargetMachine.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/ScalarEvolutionExpressions.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/CodeGen/FunctionLoweringInfo.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/SelectionDAGISel.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Dominators.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 
 using namespace llvm;
@@ -31,13 +33,11 @@ using namespace llvm;
 #define DEBUG_TYPE "riscc-isel"
 
 namespace {
-static cl::opt<bool> EnableLoopRangeMasks(
-    "riscc-loop-range-masks", cl::Hidden, cl::init(true),
-    cl::desc("Remove masks made redundant by proven loop induction ranges"));
 
 class RISCCDAGToDAGISel final : public SelectionDAGISel {
   const RISCCSubtarget *Subtarget = nullptr;
   DenseMap<const Value *, unsigned> LoopValueBits;
+  SmallPtrSet<const BasicBlock *, 4> CallingLoopPreheaders;
 
 public:
   explicit RISCCDAGToDAGISel(RISCCTargetMachine &TM, CodeGenOptLevel OL)
@@ -45,11 +45,24 @@ public:
   bool runOnMachineFunction(MachineFunction &MF) override {
     Subtarget = &MF.getSubtarget<RISCCSubtarget>();
     LoopValueBits.clear();
+    CallingLoopPreheaders.clear();
     Function &F = MF.getFunction();
-    if (EnableLoopRangeMasks && OptLevel != CodeGenOptLevel::None &&
-        !F.hasOptNone()) {
+    if (OptLevel != CodeGenOptLevel::None && !F.hasOptNone()) {
       DominatorTree DT(F);
       LoopInfo LI(DT);
+      // Calls in a loop put its invariant addresses under pressure across
+      // the backedge. Without calls, keeping a shared base is often cheaper.
+      if (F.hasOptSize())
+        for (BasicBlock &BB : F) {
+          Loop *L = LI.getLoopFor(&BB);
+          if (!L || !llvm::any_of(BB, [](const Instruction &I) {
+                return isa<CallBase>(I) && !isa<IntrinsicInst>(I);
+              }))
+            continue;
+          for (; L; L = L->getParentLoop())
+            if (BasicBlock *Preheader = L->getLoopPreheader())
+              CallingLoopPreheaders.insert(Preheader);
+        }
       TargetLibraryInfo LibraryInfo(*LibInfo);
       ScalarEvolution SE(F, LibraryInfo, *AC, DT, LI);
       unsigned NativeBits = Subtarget->getXLenVT().getSizeInBits();
@@ -233,8 +246,7 @@ void RISCCDAGToDAGISel::Select(SDNode *N) {
   case RISCCISD::CALL: {
     // JALZ defines the private S7 link on mainline and the ordinary Nano
     // link. A section attribute alone cannot change a public function ABI.
-    if (!Subtarget->hasJalz() ||
-        (N->getOpcode() == RISCCISD::CALL) != Subtarget->isNano())
+    if ((N->getOpcode() == RISCCISD::CALL) != Subtarget->isNano())
       break;
     auto *GA = dyn_cast<GlobalAddressSDNode>(N->getOperand(1));
     if (!GA || GA->getOffset())
@@ -308,6 +320,34 @@ void RISCCDAGToDAGISel::Select(SDNode *N) {
       return;
     }
     break;
+  }
+  case ISD::ADD: {
+    auto *FI = dyn_cast<FrameIndexSDNode>(N->getOperand(0));
+    auto *C = dyn_cast<ConstantSDNode>(N->getOperand(1));
+    const MachineFunction &MF = CurDAG->getMachineFunction();
+    if (!FI || FI->getIndex() < 0 || !C || !isUInt<7>(C->getZExtValue()) ||
+        !N->hasOneUse() ||
+        !CallingLoopPreheaders.contains(FuncInfo->MBB->getBasicBlock()))
+      break;
+    // Export independent frame addresses so RA can reconstruct them at a
+    // distant use. Local consumers are better off sharing the frame base.
+    SDNode *User = *N->user_begin();
+    if (User->getOpcode() != ISD::CopyToReg ||
+        !cast<RegisterSDNode>(User->getOperand(1))->getReg().isVirtual())
+      break;
+    // Match the MOV + ADDI budget in isReMaterializableImpl.
+    const MachineFrameInfo &MFI = MF.getFrameInfo();
+    if (MFI.hasVarSizedObjects() ||
+        MFI.getMaxAlign() > Subtarget->getStackAlignment() ||
+        MFI.estimateStackSize(MF) + 16 * Subtarget->getSlotSize() >
+            127 - C->getZExtValue())
+      break;
+    MVT VT = Subtarget->getXLenVT();
+    SDValue TFI = CurDAG->getTargetFrameIndex(FI->getIndex(), VT);
+    SDValue Disp = CurDAG->getTargetConstant(C->getSExtValue(), DL, MVT::i16);
+    ReplaceNode(N, CurDAG->getMachineNode(TII.getNativeOpcode(RISCC::FRAMEADDR),
+                                          DL, VT, TFI, Disp));
+    return;
   }
   case ISD::FrameIndex: {
     const MVT XLenVT = Subtarget->getXLenVT();

@@ -13,8 +13,6 @@
 ; RUN:   FileCheck %s --check-prefix=SIZE
 ; RUN: opt -mtriple=riscc -mcpu=full -passes='print<cost-model>' -cost-kind=size-latency -disable-output %s 2>&1 | \
 ; RUN:   FileCheck %s --check-prefix=MIXED
-; RUN: opt -mtriple=riscc -mcpu=full -riscc-pipeline-costs=false -passes='print<cost-model>' -cost-kind=latency \
-; RUN:   -disable-output %s 2>&1 | FileCheck %s --check-prefix=OFF
 ; RUN: opt -mtriple=riscc -mcpu=min -passes='print<cost-model>' -cost-kind=latency -disable-output %s 2>&1 | \
 ; RUN:   FileCheck %s --check-prefix=MIN
 ; RUN: opt -mtriple=riscc -mcpu=nano -passes='print<cost-model>' -cost-kind=latency -disable-output %s 2>&1 | \
@@ -44,9 +42,6 @@ define i16 @native(ptr %p, i16 %a, i16 %b) {
 ; MIXED-LABEL: function 'native'
 ; MIXED: cost of 1 for instruction: %load = load
 ; MIXED: cost of 3 for instruction: %mul = mul
-; OFF-LABEL: function 'native'
-; OFF: cost of 4 for instruction: %load = load
-; OFF: cost of 1 for instruction: %mul = mul
 ; MIN-LABEL: function 'native'
 ; MIN: cost of 2 for instruction: %load = load
 ; MIN: cost of 10 for instruction: %mul = mul

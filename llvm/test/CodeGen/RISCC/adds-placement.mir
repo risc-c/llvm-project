@@ -1,7 +1,5 @@
 # REQUIRES: riscc-registered-target
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+adds -run-pass=riscc-machine-optimize -verify-machineinstrs %s -o - | FileCheck %s
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+adds -riscc-adds-placement=false -run-pass=riscc-machine-optimize -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=OFF
-
 # The invariant's GPR lifetime ends at the entry COPY. Both loop users read
 # the reserved S register, which is live through the loop and backedge.
 # CHECK-LABEL: name: invariant
@@ -10,9 +8,6 @@
 # CHECK: liveins: {{.*}}$s2
 # CHECK: ADDS {{.*}}, $s2
 # CHECK: ADDS {{.*}}, $s2
-# OFF-LABEL: name: invariant
-# OFF-NOT: ADDS
-# OFF: RETS
 
 --- |
   target triple = "riscc-none-elf"

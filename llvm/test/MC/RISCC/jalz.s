@@ -1,7 +1,5 @@
 # REQUIRES: riscc-registered-target
 # RUN: llvm-mc -triple=riscc -mcpu=nano -show-encoding %s | FileCheck %s
-# RUN: llvm-mc -triple=riscc -mcpu=nano -mattr=-jalz -show-encoding %s | FileCheck %s
-# RUN: llvm-mc -triple=riscc -mcpu=min -mattr=-jalz -show-encoding %s | FileCheck %s
 # RUN: llvm-mc -triple=riscc -mcpu=min -show-encoding %s | FileCheck %s
 # RUN: llvm-mc -triple=riscc -mcpu=sys -show-encoding %s | FileCheck %s
 # RUN: llvm-mc -triple=riscc -mcpu=full -show-encoding %s | FileCheck %s
@@ -9,12 +7,12 @@
 # RUN: llvm-mc -triple=riscc -mcpu=sys -mattr=+rc32 -show-encoding %s | FileCheck %s
 # RUN: llvm-mc -triple=riscc -mcpu=full -mattr=+rc32 -show-encoding %s | FileCheck %s
 # RUN: llvm-mc -triple=riscc -mcpu=nano -filetype=obj %s -o %t.o
-# RUN: llvm-objdump -d --mattr=-jalz %t.o | FileCheck %s --check-prefix=DIS
+# RUN: llvm-objdump -d %t.o | FileCheck %s --check-prefix=DIS
 # RUN: llvm-readobj -r %t.o | FileCheck %s --check-prefix=REL
 # RUN: llvm-mc -triple=riscc -mcpu=min -filetype=obj %s -o %t.o
-# RUN: llvm-objdump -d --mattr=-jalz %t.o | FileCheck %s --check-prefix=DIS
+# RUN: llvm-objdump -d %t.o | FileCheck %s --check-prefix=DIS
 # RUN: llvm-mc -triple=riscc -mcpu=full -mattr=+rc32 -filetype=obj %s -o %t.o
-# RUN: llvm-objdump -d --mattr=-jalz %t.o | FileCheck %s --check-prefix=DIS
+# RUN: llvm-objdump -d %t.o | FileCheck %s --check-prefix=DIS
 # RUN: llvm-readobj -r %t.o | FileCheck %s --check-prefix=REL
 
 .text

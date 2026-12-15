@@ -25,7 +25,6 @@ class LLVM_LIBRARY_VISIBILITY RISCCTargetInfo : public TargetInfo {
   bool HasMulhu = false;
   bool HasAdds = false;
   bool HasVsh = false;
-  bool HasJalz = false;
   bool HasIFLUSH = false;
   bool IsRC32 = false;
 

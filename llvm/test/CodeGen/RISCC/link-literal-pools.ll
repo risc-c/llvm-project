@@ -1,8 +1,6 @@
 ; RUN: llc -mtriple=riscc -mcpu=min -mattr=+rc32 -enable-ipra=false %s -o - | FileCheck %s --check-prefixes=RC32,CHECK
 ; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -enable-ipra=false %s -o - | FileCheck %s --check-prefixes=RC32,CHECK
 ; RUN: llc -mtriple=riscc -mcpu=full -enable-ipra=false %s -o - | FileCheck %s --check-prefix=OFF
-; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-link-literals=false -enable-ipra=false %s -o - | \
-; RUN:   FileCheck %s --check-prefix=OFF
 ; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -filetype=obj -enable-ipra=false %s -o %t.o
 ; RUN: llvm-readobj --relocations %t.o | FileCheck %s --check-prefix=OBJ
 

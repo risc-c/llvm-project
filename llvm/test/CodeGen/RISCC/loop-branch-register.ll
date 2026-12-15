@@ -1,5 +1,5 @@
 ; REQUIRES: riscc-registered-target
-; RUN: llc -mtriple=riscc-none-elf -mcpu=full -O2 -riscc-loop-branch-register -verify-machineinstrs -filetype=obj < \
+; RUN: llc -mtriple=riscc-none-elf -mcpu=full -O2 -verify-machineinstrs -filetype=obj < \
 ; RUN:   %s -o %t.o
 
 ; End-to-end object emission for a generic loop whose carried sum is stored

@@ -26,6 +26,7 @@ private:
   // ABI facts about entry registers. They describe the incoming values, not
   // later uses of those physical registers or arbitrary private arguments.
   SmallVector<ArgumentExtension, 6> ArgumentExtensions;
+  bool JalzFrame = false;
   int LRSpillFI = -1;
   int BranchRelaxationSpillFI = -1;
   int VarArgsFrameIndex = 0;
@@ -36,6 +37,13 @@ private:
   MCRegister R5SaveReg;
   MCRegister R6SaveReg;
 
+  void clearCachedSaves() {
+    LRSaveReg = MCRegister();
+    R4SaveReg = MCRegister();
+    R5SaveReg = MCRegister();
+    R6SaveReg = MCRegister();
+  }
+
 public:
   RISCCMachineFunctionInfo() = default;
   explicit RISCCMachineFunctionInfo(const Function &,
@@ -45,6 +53,11 @@ public:
   }
   ArrayRef<ArgumentExtension> getArgumentExtensions() const {
     return ArgumentExtensions;
+  }
+  bool hasJalzFrame() const { return JalzFrame; }
+  void setJalzFrame() {
+    JalzFrame = true;
+    clearCachedSaves();
   }
   int getLRSpillFI() const { return LRSpillFI; }
   void setLRSpillFI(int FI) { LRSpillFI = FI; }
@@ -60,10 +73,7 @@ public:
   void setLRSaveReg(MCRegister Reg) { LRSaveReg = Reg; }
   void clearSRegPlan() {
     EntryLinkIsLive.reset();
-    LRSaveReg = MCRegister();
-    R4SaveReg = MCRegister();
-    R5SaveReg = MCRegister();
-    R6SaveReg = MCRegister();
+    clearCachedSaves();
   }
   void setCalleeSavedSReg(MCRegister GPR, MCRegister SReg);
   MCRegister getCalleeSavedSReg(MCRegister GPR) const;

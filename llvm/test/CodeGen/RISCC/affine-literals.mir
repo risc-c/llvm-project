@@ -1,11 +1,12 @@
 # REQUIRES: riscc-registered-target
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -riscc-synthesize-constants=false -run-pass=riscc-postra-optimize \
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize \
 # RUN:   -verify-machineinstrs %s -o - | FileCheck %s
 # RUN: sed -e 's/LDI32/LDI/g' -e 's/ADDI32/ADDI/g' -e 's/CMPI32/CMPI/g' -e 's/ST32/ST/g' -e 's/CALL32/CALL/g' \
 # RUN:   -e 's/(s32)/(s16)/g' -e 's/i32 /i16 /g' %s | llc -x mir -mtriple=riscc -mcpu=full \
-# RUN:   -riscc-synthesize-constants=false -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s
+# RUN:   -run-pass=riscc-postra-optimize -verify-machineinstrs -o - | FileCheck %s
 
-# Both native widths can form a nearby literal without a second load.
+# Use a base that cannot be synthesized with a short shift or add. Both
+# native widths can form a nearby literal without a second load.
 # CHECK-LABEL: name: update_destination
 # CHECK: $r1 = LDPC %const.0
 # CHECK: ST{{(32)?}} $r1
@@ -62,10 +63,10 @@ name: update_destination
 tracksRegLiveness: true
 constants:
   - id: 0
-    value: 'i32 700'
+    value: 'i32 10701'
     alignment: 4
   - id: 1
-    value: 'i32 707'
+    value: 'i32 10708'
     alignment: 4
 body: |
   bb.0:
@@ -80,10 +81,10 @@ name: compare_destination
 tracksRegLiveness: true
 constants:
   - id: 0
-    value: 'i32 700'
+    value: 'i32 10701'
     alignment: 4
   - id: 1
-    value: 'i32 707'
+    value: 'i32 10708'
     alignment: 4
 body: |
   bb.0:
@@ -97,10 +98,10 @@ name: compare_boundary
 tracksRegLiveness: true
 constants:
   - id: 0
-    value: 'i32 700'
+    value: 'i32 10701'
     alignment: 4
   - id: 1
-    value: 'i32 828'
+    value: 'i32 10829'
     alignment: 4
 body: |
   bb.0:
@@ -114,10 +115,10 @@ name: wrong_destination
 tracksRegLiveness: true
 constants:
   - id: 0
-    value: 'i32 700'
+    value: 'i32 10701'
     alignment: 4
   - id: 1
-    value: 'i32 707'
+    value: 'i32 10708'
     alignment: 4
 body: |
   bb.0:
@@ -131,10 +132,10 @@ name: compare_out_of_range
 tracksRegLiveness: true
 constants:
   - id: 0
-    value: 'i32 700'
+    value: 'i32 10701'
     alignment: 4
   - id: 1
-    value: 'i32 572'
+    value: 'i32 10573'
     alignment: 4
 body: |
   bb.0:
@@ -148,10 +149,10 @@ name: call_boundary
 tracksRegLiveness: true
 constants:
   - id: 0
-    value: 'i32 700'
+    value: 'i32 10701'
     alignment: 4
   - id: 1
-    value: 'i32 707'
+    value: 'i32 10708'
     alignment: 4
 body: |
   bb.0:
@@ -166,10 +167,10 @@ name: ordered_load
 tracksRegLiveness: true
 constants:
   - id: 0
-    value: 'i32 700'
+    value: 'i32 10701'
     alignment: 4
   - id: 1
-    value: 'i32 707'
+    value: 'i32 10708'
     alignment: 4
 body: |
   bb.0:
@@ -183,10 +184,10 @@ name: frame_load
 tracksRegLiveness: true
 constants:
   - id: 0
-    value: 'i32 700'
+    value: 'i32 10701'
     alignment: 4
   - id: 1
-    value: 'i32 707'
+    value: 'i32 10708'
     alignment: 4
 body: |
   bb.0:
@@ -200,10 +201,10 @@ name: speed_policy
 tracksRegLiveness: true
 constants:
   - id: 0
-    value: 'i32 700'
+    value: 'i32 10701'
     alignment: 4
   - id: 1
-    value: 'i32 707'
+    value: 'i32 10708'
     alignment: 4
 body: |
   bb.0:

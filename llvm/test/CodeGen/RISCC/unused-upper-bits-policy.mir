@@ -6,25 +6,15 @@
 # RUN:   FileCheck %s
 # RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize -verify-machineinstrs %t/rc32.mir \
 # RUN:   -o - | FileCheck %s
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize -riscc-unused-upper-bits=false \
-# RUN:   -verify-machineinstrs %t/rc32.mir -o - | FileCheck %s --check-prefix=OFF
-# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-machine-optimize -riscc-unused-upper-bits=true \
-# RUN:   -verify-machineinstrs %t/rc32.mir -o - | FileCheck %s --check-prefix=ON
 
 # A compact immediate mask does not tie up a separate mask register.
-# Retain it at speed levels unless explicitly requested.
+# Retain it at speed levels.
 # CHECK-LABEL: name: size
 # CHECK: %1:{{gpr(32)?}} = COPY %0
 # CHECK-LABEL: name: minsize
 # CHECK: %1:{{gpr(32)?}} = COPY %0
 # CHECK-LABEL: name: speed
 # CHECK: %1:{{gpr(32)?}} = ANDI{{(32)?}} %0, 255
-# OFF-LABEL: name: size
-# OFF: ANDI32 %0, 255
-# OFF-LABEL: name: minsize
-# OFF: ANDI32 %0, 255
-# ON-LABEL: name: speed
-# ON: %1:gpr32 = COPY %0
 
 #--- generate.py
 import sys

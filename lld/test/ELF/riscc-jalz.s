@@ -1,5 +1,5 @@
 # REQUIRES: riscc
-# RUN: llvm-mc -triple=riscc -mcpu=min -mattr=+jalz -filetype=obj %s -o %t.o
+# RUN: llvm-mc -triple=riscc -mcpu=min -filetype=obj %s -o %t.o
 # RUN: ld.lld -m elf32lriscc -Ttext=0x400 -e 0x400 %t.o -o %t \
 # RUN:   --defsym=first=0 --defsym=lower=254 --defsym=upper=256 --defsym=last=510
 # RUN: llvm-readobj --hex-dump=.text %t | FileCheck %s

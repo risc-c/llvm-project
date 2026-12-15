@@ -28,6 +28,7 @@ using namespace llvm;
 namespace {
 class RISCCAsmBackend final : public MCAsmBackend {
   uint8_t OSABI;
+  mutable bool HasCompactCalls = false;
 
   void checkCodeAddress(const MCFixup &Fixup, uint64_t Value) const {
     if (Value & 1)
@@ -47,12 +48,18 @@ public:
     return createRISCCELFObjectWriter(OSABI);
   }
 
+  void reset() override { HasCompactCalls = false; }
+
   std::optional<MCFixupKind> getFixupKind(StringRef Name) const override {
     // The generic ELF streamer uses this alias for call-graph profiles.
     if (Name == "R_RISCC_NONE" || Name == "BFD_RELOC_NONE")
       return FirstLiteralRelocationKind + ELF::R_RISCC_NONE;
     if (Name == "R_RISCC_JALZ8")
       return FirstLiteralRelocationKind + ELF::R_RISCC_JALZ8;
+    if (Name == "R_RISCC_RELAX_JALZ") {
+      HasCompactCalls = true;
+      return FirstLiteralRelocationKind + ELF::R_RISCC_RELAX_JALZ;
+    }
     if (Name == "R_RISCC_RELAX_CALL")
       return FirstLiteralRelocationKind + ELF::R_RISCC_RELAX_CALL;
     if (Name == "R_RISCC_RELAX_TAIL")
@@ -131,11 +138,11 @@ public:
 
     // LDPC needs the final absolute address for its word-alignment check.
     // Call and literal relaxation can also change local branch displacements.
-    // Use the merged object profile, which includes per-function features.
     unsigned Flags =
         static_cast<ELFObjectWriter &>(Asm->getWriter()).getELFHeaderEFlags();
     if (Kind == RISCC::fixup_pcrel8_word ||
-        (Kind == RISCC::fixup_pcrel8_branch && (Flags & ELF::EF_RISCC_RC32)))
+        (Kind == RISCC::fixup_pcrel8_branch &&
+         (HasCompactCalls || (Flags & ELF::EF_RISCC_RC32))))
       IsResolved = false;
 
     maybeAddReloc(F, Fixup, Target, Value, IsResolved);
