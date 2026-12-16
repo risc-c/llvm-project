@@ -26,7 +26,6 @@ add_llvm_target(RISCCCodeGen
   RISCCISelDAGToDAG.cpp
   RISCCISelLowering.cpp
   RISCCInstrInfo.cpp
-  RISCCJalz.cpp
   RISCCMatInt.cpp
   RISCCMCInstLower.cpp
   RISCCMachineFunctionInfo.cpp

@@ -13,6 +13,21 @@
 # RUN: llvm-mc -triple=riscc -mcpu=full -mattr=+rc32 -filetype=obj pools.s -o pools.o
 # RUN: ld.lld -Ttext=0 pools.o -o pools
 # RUN: llvm-objdump -d --no-show-raw-insn pools | FileCheck %s --check-prefix=POOL
+# RUN: llvm-mc -triple=riscc -mcpu=full -mattr=+rc32 -filetype=obj fill.s -o fill.o
+# RUN: ld.lld --gc-sections -T fill.ld fill.o -o fill
+# RUN: llvm-objdump -d --no-show-raw-insn fill | FileCheck %s --check-prefix=FILL
+# RUN: ld.lld -T fill.ld --defsym=anchor=0 fill.o -o single
+# RUN: llvm-objdump -d --no-show-raw-insn single | FileCheck %s --check-prefix=SINGLE
+
+# RUN: llvm-mc -triple=riscc -mcpu=min -filetype=obj frame.s -o frame.o
+# RUN: ld.lld -Ttext=0 --emit-relocs frame.o -o frames
+# RUN: llvm-objdump -dr --no-show-raw-insn frames | FileCheck %s --check-prefix=FRAME
+# RUN: ld.lld -Ttext=0 --gc-sections frame.o -o singleton
+# RUN: llvm-objdump -d singleton | FileCheck %s --check-prefix=ONE
+# RUN: llvm-mc -triple=riscc -mcpu=nano -filetype=obj frame.s -o nano.o
+# RUN: not ld.lld -Ttext=0 nano.o -o nano 2>&1 | FileCheck %s --check-prefix=NANO
+# RUN: not ld.lld --no-relax -Ttext=0 nano.o -o nano 2>&1 | FileCheck %s --check-prefix=NANO
+# NANO: error: nano.o:(.text+0x0): R_RISCC_RELAX_FRAME is not supported on Nano
 
 # MARK-COUNT-2: R_RISCC_RELAX_JALZ callee
 # SHORT-LABEL: <_start>:
@@ -116,3 +131,102 @@ _start:
 .p2align 2
 .Ltarget:
   .long call_target(_start)
+
+# A four-call target justifies reordering. Fill the space before it with
+# two smaller pairs in input order, not density order. Without a movable
+# anchor neither pair alone should disturb the original layout.
+# FILL-LABEL: <_start>:
+# FILL-COUNT-2: jalz 496
+# FILL-COUNT-2: jalz 504
+# FILL-COUNT-4: jalz 508
+# SINGLE-LABEL: <_start>:
+# SINGLE-COUNT-4: jall s7,
+# SINGLE-COUNT-4: jalz 0
+#--- fill.ld
+SECTIONS {
+  .text 0 : {
+    *(.text.start)
+    . = 496;
+    HIDDEN(__riscc_jalz_candidates = .);
+    *(.text.*)
+  }
+}
+#--- fill.s
+.section .text.start,"ax",@progbits
+.globl _start
+_start:
+.macro calls literal, n
+  .rept \n
+  .reloc ., R_RISCC_RELAX_JALZ, \literal
+  ldpc r0, \literal
+  jalr s7, r0
+  .endr
+.endm
+  calls .La, 2
+  calls .Lb, 2
+  calls .Lc, 4
+  ret s3
+.p2align 2
+.La: .long call_target(first)
+.Lb: .long call_target(second)
+.Lc: .long call_target(anchor)
+  .long blocker
+.section .text.blocker,"ax",@progbits
+blocker:
+  .space 32
+.section .text.first,"ax",@progbits
+.type first,@function
+first:
+  .space 6
+  ret s7
+.size first, .-first
+.section .text.second,"ax",@progbits
+.type second,@function
+second:
+  nop
+  ret s7
+.size second, .-second
+.section .text.anchor,"ax",@progbits
+.globl anchor
+.type anchor,@function
+anchor:
+  .space 12
+  ret s7
+.size anchor, .-anchor
+
+# A discarded return and a malformed marker must not count towards sharing.
+# FRAME-LABEL: <_start>:
+# FRAME: addi r7, 4
+# FRAME-NEXT: jalz
+# FRAME-NEXT: R_RISCC_JALZ8 __riscc_frame_pop
+# FRAME-NEXT: ld r5, [r7 + 4]
+# FRAME-LABEL: <second_return>:
+# FRAME: jalz
+# ONE-LABEL: <_start>:
+# ONE-NOT: jalz
+# ONE: ld r6, [r7 + 4]
+# ONE-NOT: jalz
+#--- frame.s
+.section .text.zentry.__riscc_frame_pop,"axG",@progbits,__riscc_frame_pop,comdat
+.weak __riscc_frame_pop
+.hidden __riscc_frame_pop
+__riscc_frame_pop:
+.macro restore reg
+.Lsite\@:
+  .reloc .Lsite\@, R_RISCC_RELAX_FRAME, __riscc_frame_pop
+  ld \reg, [r7 + 4]
+  ld r5, [r7 + 6]
+  ld r4, [r7 + 8]
+  ld r0, [r7 + 10]
+  addi r7, 12
+  # Same bytes on both profiles: jalr s0, r0 on Min, jalr r0, r0 on Nano.
+  .short 0xc0f9
+.endm
+.text
+.globl _start
+_start:
+  restore r6
+  restore r5
+.section .text.other,"ax",@progbits
+second_return:
+  restore r6

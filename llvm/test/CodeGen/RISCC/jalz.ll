@@ -5,6 +5,12 @@
 ; RUN: llc -mtriple=riscc -mcpu=nano -stop-after=finalize-isel -verify-machineinstrs < %s | FileCheck %s --check-prefix=NANO-MIR
 ; RUN: llc -mtriple=riscc -mcpu=min -stop-after=finalize-isel -verify-machineinstrs < %s | FileCheck %s --check-prefix=MAIN-MIR
 ; RUN: llc -mtriple=riscc -mcpu=sys -mattr=+rc32 -filetype=obj -o - < %s | llvm-readobj -r - | FileCheck %s --check-prefix=REL
+; RUN: llc -mtriple=riscc -mcpu=min -filetype=obj -o - < %s | llvm-readobj -r - | FileCheck %s --check-prefix=FRAME
+; RUN: llc -mtriple=riscc -mcpu=nano -filetype=obj -o - < %s | llvm-readobj -r - | FileCheck %s --check-prefix=NANO-REL --implicit-check-not=R_RISCC_RELAX_FRAME
+;
+; FRAME: R_RISCC_RELAX_FRAME __riscc_frame_push
+; FRAME: R_RISCC_RELAX_FRAME __riscc_frame_pop
+; NANO-REL: R_RISCC_JALZ8
 ;
 ; CHECK-LABEL: caller:
 ; CHECK: jalz near
@@ -48,4 +54,13 @@ define i16 @sibling(i16 %x) {
 define i16 @public_caller(i16 %x) {
   %y = call i16 @public_near(i16 %x)
   ret i16 %y
+}
+
+; Keep three arguments live across a call to require a full mainline frame.
+define i16 @stacked(i16 %a, i16 %b, i16 %c) minsize optsize {
+  %v = call i16 @ordinary(i16 %a)
+  %x = add i16 %v, %a
+  %y = add i16 %x, %b
+  %z = add i16 %y, %c
+  ret i16 %z
 }

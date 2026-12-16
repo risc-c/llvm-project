@@ -20,7 +20,13 @@
 
 # RUN: llc -mtriple=riscc-none-elf -mcpu=full -enable-ipra=false -enable-machine-outliner=always \
 # RUN:   -riscc-jalz-regions -start-before=machine-outliner -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=LOW
-# LOW-COUNT-3: jalz OUTLINED_FUNCTION_0
+# An S3-linked leaf needs neither a stack frame nor a link copy for millicode.
+# LOW-LABEL: outline_a:
+# LOW-NOT:   mfs
+# LOW-NOT:   r7
+# LOW:       jalz OUTLINED_FUNCTION_0
+# LOW-NEXT:  ret s3
+# LOW-COUNT-2: jalz OUTLINED_FUNCTION_0
 # LOW-LABEL: negative_r0_liveout:
 # LOW: jalz OUTLINED_FUNCTION_0
 # LOW-LABEL: negative_s3_liveout:

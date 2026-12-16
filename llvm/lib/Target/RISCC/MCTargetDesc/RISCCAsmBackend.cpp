@@ -56,6 +56,10 @@ public:
       return FirstLiteralRelocationKind + ELF::R_RISCC_NONE;
     if (Name == "R_RISCC_JALZ8")
       return FirstLiteralRelocationKind + ELF::R_RISCC_JALZ8;
+    if (Name == "R_RISCC_RELAX_FRAME") {
+      HasCompactCalls = true;
+      return FirstLiteralRelocationKind + ELF::R_RISCC_RELAX_FRAME;
+    }
     if (Name == "R_RISCC_RELAX_JALZ") {
       HasCompactCalls = true;
       return FirstLiteralRelocationKind + ELF::R_RISCC_RELAX_JALZ;

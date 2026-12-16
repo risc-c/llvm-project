@@ -8,50 +8,18 @@
 
 #include "RISCCCallPolicy.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/SCCIterator.h"
-#include "llvm/IR/CFG.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/MathExtras.h"
 
 using namespace llvm;
 
-static cl::list<std::string> JalzEntries("riscc-jalz-entry", cl::Hidden,
-                                         cl::CommaSeparated);
-static cl::opt<std::string> JalzLast("riscc-jalz-last", cl::Hidden);
-
-// The survey driver budgets one page across all objects. Keep explicit
-// placements first and allow the last body to extend past the page.
-static bool placeRISCCZeroPageFunction(Function &F) {
-  if ((JalzEntries.empty() && JalzLast.empty()) || !F.hasLocalLinkage() ||
-      F.hasSection() || F.hasComdat() || F.isDeclaration() ||
-      F.hasFnAttribute("interrupt") || F.hasFnAttribute(Attribute::Naked) ||
-      F.getName().empty())
-    return false;
-  if (F.getName() == JalzLast.getValue())
-    F.setSection(".text.zlast");
-  else if (llvm::is_contained(JalzEntries, F.getName()))
-    F.setSection((".text.zentry." + F.getName()).str());
-  else
-    return false;
-  return true;
-}
-
-bool llvm::isRISCCPlannedEntry(const Function &F) {
-  StringRef Section = F.getSection();
-  return (Section == ".text.zlast" && F.getName() == JalzLast.getValue()) ||
-         (Section.starts_with(".text.zentry.") &&
-          llvm::is_contained(JalzEntries, F.getName()));
-}
-
 bool llvm::isRISCCZeroPageFunction(const Function &F) {
   StringRef Section = F.getSection();
-  return Section == ".text.jalz" || Section.starts_with(".text.jalz.") ||
-         isRISCCPlannedEntry(F);
+  return Section == ".text.jalz" || Section.starts_with(".text.jalz.");
 }
 
 namespace {
@@ -317,27 +285,6 @@ bool isSiblingCall(const User *U) {
   return true;
 }
 
-// Record IR loop edges before per-function codegen loses the original CFG.
-// The survey driver propagates them across object boundaries. Treat indirect
-// targets conservatively and include irreducible cycles.
-static void surveyLoopEdges(Module &M) {
-  for (Function &F : M) {
-    if (F.isDeclaration())
-      continue;
-    if (F.hasAddressTaken() || F.hasFnAttribute(Attribute::Hot))
-      errs() << (Twine("RISCC-HOT ") + F.getName() + "\n").str();
-    for (auto I = scc_begin(&F); !I.isAtEnd(); ++I)
-      for (auto *BB : *I)
-        for (auto &Inst : *BB)
-          if (auto *CB = dyn_cast<CallBase>(&Inst))
-            if (auto *Callee = CB->getCalledFunction();
-                Callee && !Callee->isIntrinsic())
-              errs() << (Twine("RISCC-EDGE ") + F.getName() + " " +
-                         Callee->getName() + (I.hasCycle() ? " 1\n" : " 0\n"))
-                            .str();
-  }
-}
-
 bool selectLinks(Module &M) {
   SmallPtrSet<Function *, 32> TailOnly;
   SmallPtrSet<Function *, 32> PrivateLink;
@@ -370,11 +317,8 @@ bool selectLinks(Module &M) {
             Worklist.push_back(Callee);
   }
 
-  if (isRISCCJalzSurvey())
-    surveyLoopEdges(M);
   bool Changed = false;
   for (Function &F : M) {
-    Changed |= placeRISCCZeroPageFunction(F);
     // Recompute after IR optimization/LTO, before per-function codegen can
     // change the call graph. Never trust a stale object-private annotation.
     StringRef Link = PrivateLink.contains(&F) ? "s7" : "s3";

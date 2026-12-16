@@ -7,7 +7,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "RISCCFrameLowering.h"
-#include "RISCCCallPolicy.h"
 #include "RISCCInstrInfo.h"
 #include "RISCCMachineFunctionInfo.h"
 #include "RISCCSubtarget.h"
@@ -19,7 +18,6 @@
 #include "llvm/IR/Function.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/CGPassBuilderOption.h"
 #include "llvm/Target/TargetMachine.h"
 #include <algorithm>
@@ -27,7 +25,8 @@
 
 using namespace llvm;
 
-static cl::list<std::string> JalzStack("riscc-jalz-stack", cl::Hidden);
+// Experimental only: also try moving cached saves onto the stack.
+static cl::opt<bool> Restack("riscc-jalz-stack", cl::Hidden);
 
 // The helpers own the entire ABI save area and return through the saved link.
 static bool canUseJalzFrame(const MachineFunction &MF,
@@ -50,13 +49,20 @@ static bool canUseJalzFrame(const MachineFunction &MF,
     if (!Frame.isDeadObjectIndex(I) && Frame.getObjectOffset(I) < 0)
       return false;
 
-  Register Link = MF.getInfo<RISCCMachineFunctionInfo>()->getReturnAddressReg();
+  // Normally share only saves already destined for the stack.
+  const auto *Info = MF.getInfo<RISCCMachineFunctionInfo>();
+  if (!Restack && (Info->getLRSpillFI() < 0 || Info->getLRSaveReg() ||
+                   llvm::any_of(CSI, [&](const CalleeSavedInfo &CS) {
+                     return Info->getCalleeSavedSReg(CS.getReg());
+                   })))
+    return false;
+
+  Register Link = Info->getReturnAddressReg();
   if ((Link != RISCC::S7 && Link != RISCC::S3) ||
       (Link != RISCC::S7 && MF.front().isLiveIn(RISCC::S7)))
     return false;
   const auto *TRI = ST.getRegisterInfo();
   unsigned Ret = Link == RISCC::S7 ? RISCC::LINK_S7_RET : RISCC::RETS;
-  // A leaf can acquire its first S7 call when the machine outliner runs.
   bool HasReturn = false;
   for (const auto &BB : MF) {
     if (BB.isEHPad() || BB.isEHFuncletEntry() || BB.hasAddressTaken())
@@ -80,11 +86,17 @@ static bool canUseJalzFrame(const MachineFunction &MF,
 }
 
 // PEI has now assigned offsets. Both ends must agree on the exact helper
-// layout and on the single ADDI needed for any remaining local storage.
-static std::optional<int64_t> jalzLocalSize(const MachineFrameInfo &Frame,
-                                            int LR, unsigned Slot) {
+// layout. adjustSP handles the remaining locals, using R0 only after PUSH
+// has saved the link and before POP restores it.
+struct FrameLayout {
+  int64_t InlineSize;
+  int64_t Extra;
+};
+
+static std::optional<FrameLayout> getFrameLayout(const MachineFrameInfo &Frame,
+                                                 int LR, unsigned Slot) {
   const unsigned Window = 4 * Slot;
-  if (Frame.getStackSize() < Window || Frame.getStackSize() - Window > 127)
+  if (Frame.getStackSize() < Window)
     return std::nullopt;
   int64_t Offset = -int64_t(Slot);
   if (Frame.getObjectOffset(LR) != Offset)
@@ -94,7 +106,10 @@ static std::optional<int64_t> jalzLocalSize(const MachineFrameInfo &Frame,
     if (Frame.getObjectOffset(CS.getFrameIdx()) != Offset)
       return std::nullopt;
   }
-  return Frame.getStackSize() - Window;
+  // Fold locals into the inline adjustment whenever both signs fit.
+  int64_t Size = Frame.getStackSize();
+  int64_t InlineSize = Size <= 127 ? Size : Window;
+  return FrameLayout{InlineSize, Size - InlineSize};
 }
 
 RISCCFrameLowering::RISCCFrameLowering(const RISCCSubtarget &STI)
@@ -192,13 +207,14 @@ void RISCCFrameLowering::emitPrologue(MachineFunction &MF,
   int FI = FuncInfo.getLRSpillFI();
   if (FuncInfo.hasJalzFrame()) {
     const auto &Frame = MF.getFrameInfo();
-    if (auto Local = jalzLocalSize(Frame, FI, STI.getSlotSize())) {
+    if (auto Layout = getFrameLayout(Frame, FI, STI.getSlotSize())) {
       BuildMI(MBB, I, DL, TII.get(RISCC::MFS), RISCC::R0)
           .addReg(FuncInfo.getReturnAddressReg())
           .setMIFlag(MachineInstr::FrameSetup);
-      BuildMI(MBB, I, DL, TII.get(RISCC::JALZ_PUSH))
+      BuildMI(MBB, I, DL, TII.get(RISCC::RELAX_PUSH))
+          .addImm(Layout->InlineSize)
           .setMIFlag(MachineInstr::FrameSetup);
-      adjustSP(MBB, I, DL, STI, -*Local, MachineInstr::FrameSetup);
+      adjustSP(MBB, I, DL, STI, -Layout->Extra, MachineInstr::FrameSetup);
       return;
     }
     // PEI deferred the saves. Fall back to inline code for an unsuitable
@@ -236,9 +252,10 @@ void RISCCFrameLowering::emitEpilogue(MachineFunction &MF,
   MCRegister LRSave = FuncInfo.getLRSaveReg();
   if (FuncInfo.hasJalzFrame()) {
     const auto &Frame = MF.getFrameInfo();
-    if (auto Local = jalzLocalSize(Frame, FI, STI.getSlotSize())) {
-      adjustSP(MBB, I, DL, STI, *Local, MachineInstr::FrameDestroy);
-      auto Pop = BuildMI(MBB, I, DL, TII.get(RISCC::JALZ_POP))
+    if (auto Layout = getFrameLayout(Frame, FI, STI.getSlotSize())) {
+      adjustSP(MBB, I, DL, STI, Layout->Extra, MachineInstr::FrameDestroy);
+      auto Pop = BuildMI(MBB, I, DL, TII.get(RISCC::RELAX_POP))
+                     .addImm(Layout->InlineSize)
                      .setMIFlag(MachineInstr::FrameDestroy);
       for (const auto &MO : I->implicit_operands())
         if (!MO.isReg() || MO.getReg() != FuncInfo.getReturnAddressReg())
@@ -340,25 +357,12 @@ bool RISCCFrameLowering::assignCalleeSavedSpillSlots(
   MachineFrameInfo &MFI = MF.getFrameInfo();
   auto *FuncInfo = MF.getInfo<RISCCMachineFunctionInfo>();
 
-  bool Selected = llvm::is_contained(JalzStack, MF.getName());
-  if ((Selected || isRISCCJalzSurvey()) && canUseJalzFrame(MF, CSI)) {
-    if (isRISCCJalzSurvey()) {
-      bool Stacked = FuncInfo->getLRSpillFI() >= 0 && !FuncInfo->getLRSaveReg() &&
-                     llvm::none_of(CSI, [&](const CalleeSavedInfo &CS) {
-                       return FuncInfo->getCalleeSavedSReg(CS.getReg());
-                     });
-      errs() << (Twine("RISCC-STACK ") + MF.getName() +
-                 (Stacked ? " stacked\n" : " cached\n")).str();
-    }
-    if (Selected) {
-      // PEI allocates callee saves in frame-index order below incoming SP.
-      // Put the link first, followed by R4, R5 and R6, even for cached saves.
-      FuncInfo->setJalzFrame();
-      if (FuncInfo->getLRSpillFI() < 0)
-        FuncInfo->setLRSpillFI(MFI.CreateStackObject(
-            STI.getSlotSize(), STI.getStackAlignment(), false));
-      MFI.setIsCalleeSavedObjectIndex(FuncInfo->getLRSpillFI(), true);
-    }
+  if (canUseJalzFrame(MF, CSI)) {
+    FuncInfo->setJalzFrame();
+    if (FuncInfo->getLRSpillFI() < 0)
+      FuncInfo->setLRSpillFI(MFI.CreateStackObject(
+          STI.getSlotSize(), STI.getStackAlignment(), false));
+    MFI.setIsCalleeSavedObjectIndex(FuncInfo->getLRSpillFI(), true);
   }
 
   for (CalleeSavedInfo &Info : CSI) {

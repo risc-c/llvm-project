@@ -81,6 +81,13 @@ private:
     bool compact = false;
   };
   mutable SmallVector<DirectCall, 0> directCalls;
+  struct FrameSite {
+    InputSection *sec;
+    size_t index;
+    unsigned removed = 0;
+  };
+  mutable SmallVector<FrameSite, 0> frames;
+  void selectFrames() const;
   void readDirectCall(InputSection &sec, size_t index) const;
   bool orderCallees() const;
   void selectCompactCalls(int pass) const;
@@ -270,6 +277,7 @@ RelExpr RISCC::getRelExpr(RelType type, const Symbol &s,
     return R_TPREL;
   case R_RISCC_PCREL8_WORD:
     return R_PC;
+  case R_RISCC_RELAX_FRAME:
   case R_RISCC_RELAX_JALZ:
   case R_RISCC_RELAX_CALL:
   case R_RISCC_RELAX_TAIL:
@@ -292,6 +300,13 @@ void RISCC::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     // NONE keeps its target alive during GC but has no field to relocate.
     if (type == R_RISCC_NONE)
       continue;
+    // Shared frames use R7 as SP. Nano uses R6 as SP and R7 as the link.
+    if (type == R_RISCC_RELAX_FRAME &&
+        (ctx.arg.eflags & EF_RISCC_PROFILE_MASK) == EF_RISCC_PROFILE_NANO) {
+      ErrAlways(ctx) << sec.getLocation(it->r_offset)
+                     << ": R_RISCC_RELAX_FRAME is not supported on Nano";
+      continue;
+    }
     if (type == R_RISCC_PCREL8_WORD &&
         (it->r_offset >= sec.size || sec.size - it->r_offset < 2)) {
       Err(ctx) << sec.getLocation(it->r_offset)
@@ -419,6 +434,94 @@ void RISCC::readDirectCall(InputSection &sec, size_t index) const {
     directCalls.push_back({&sec, index, operand, split});
 }
 
+// Use the same instruction descriptions to validate marked inline code and
+// construct the shared body. Offsets are bytes on both widths.
+static uint16_t adjustSP(int bytes) { return 0xba00 | uint8_t(bytes); }
+static uint16_t stackWord(unsigned reg, unsigned offset, bool store) {
+  return 0x4700 | (reg << 11) | offset | unsigned(store);
+}
+
+static SmallVector<uint16_t, 6> frameCode(bool push, int slot, int locals,
+                                          bool shared) {
+  SmallVector<uint16_t, 6> code;
+  int size = locals + 4 * slot;
+  if (push)
+    code.push_back(adjustSP(-size));
+  int offset = locals;
+  for (unsigned reg : {6, 5, 4, 0}) {
+    // Leave the R6 store at the call site for word-aligned shrinkage.
+    if (!(push && shared && reg == 6))
+      code.push_back(stackWord(reg, offset, push));
+    offset += slot;
+  }
+  if (!push) {
+    code.push_back(adjustSP(size));
+    code.push_back(0xc0f9); // jalr s0, r0
+  } else if (shared) {
+    code.push_back(0xc7f8); // ret s7
+  }
+  return code;
+}
+
+// The compiler owns the frame layout. Replacing the complete marked region
+// saves a multiple of four bytes, so RC32 literal alignment is unchanged.
+void RISCC::selectFrames() const {
+  if (frames.empty())
+    return;
+  unsigned slot = ctx.arg.eflags & EF_RISCC_RC32 ? 4 : 2;
+  SmallVector<FrameSite, 0> sites;
+  for (bool push : {true, false}) {
+    StringRef name = push ? "__riscc_frame_push" : "__riscc_frame_pop";
+    auto *sym = dyn_cast_or_null<Defined>(ctx.symtab->find(name));
+    auto *entry = sym ? dyn_cast_or_null<InputSection>(sym->section) : nullptr;
+    // Either empty section can precede the other. Reserve room for the
+    // larger body before the next layout pass assigns their final addresses.
+    if (!entry || !entry->isLive() || !entry->getParent() || entry->size ||
+        sym->value || entry->name != (".text.zentry." + name).str() ||
+        !(entry->flags & SHF_EXECINSTR) || entry->type != SHT_PROGBITS ||
+        entry->getVA() > 510 - 12 || (entry->getVA() & 1))
+      continue;
+    auto body = frameCode(push, slot, 0, /*shared=*/true);
+    unsigned size = body.size() * 2;
+    unsigned saving = push ? 4 : 8;
+    size_t begin = sites.size();
+    for (FrameSite site : frames) {
+      auto rels = site.sec->relocs();
+      const Relocation &r = rels[site.index];
+      if (r.sym != sym || r.addend || (r.offset & 1) ||
+          r.offset > site.sec->size || site.sec->size - r.offset < size ||
+          hasOverlappingRelocation(rels.take_front(site.index), r.offset,
+                                   nullptr) ||
+          (site.index && rels[site.index - 1].offset == r.offset) ||
+          (site.index + 1 < rels.size() &&
+           rels[site.index + 1].offset < r.offset + size))
+        continue;
+      const uint8_t *code = site.sec->content().data() + r.offset;
+      // The first stack access is R6 at the start of the save area.
+      unsigned locals = code[push ? 2 : 0] & 0xfe;
+      if (locals > 127 - 4 * slot || locals % slot)
+        continue;
+      auto expected = frameCode(push, slot, locals, /*shared=*/false);
+      if (!llvm::all_of(llvm::enumerate(expected), [&](auto word) {
+            return read16le(code + word.index() * 2) == word.value();
+          }))
+        continue;
+      site.removed = saving;
+      sites.push_back(site);
+    }
+    if ((sites.size() - begin) * saving <= size) {
+      sites.resize(begin);
+      continue;
+    }
+    uint8_t *out = ctx.bAlloc.Allocate<uint8_t>(size);
+    for (auto [i, word] : llvm::enumerate(body))
+      write16le(out + 2 * i, word);
+    entry->size = sym->size = size;
+    entry->content_ = out;
+  }
+  frames = std::move(sites);
+}
+
 void RISCC::initRelaxation() const {
   initSymbolAnchors(ctx);
   relaxationInitialized = true;
@@ -456,6 +559,8 @@ void RISCC::initRelaxation() const {
       ++run;
       auto nextWord = words.begin();
       for (auto [callIndex, call] : llvm::enumerate(rels)) {
+        if (call.type == R_RISCC_RELAX_FRAME && !preserveFunctionLayout)
+          frames.push_back({sec, callIndex});
         bool compact = call.type == R_RISCC_RELAX_JALZ;
         if (compact && !(flags & EF_RISCC_RC32)) {
           if (!preserveFunctionLayout)
@@ -959,6 +1064,14 @@ void RISCC::shareLiteralsAcrossSections() const {
           call.literalSec->relocs()[call.literalRelocIndex].offset);
   }
 
+  for (FrameSite site : frames) {
+    auto &removed = callDeletions[site.sec];
+    uint64_t off = site.sec->relocs()[site.index].offset;
+    removed.push_back(off);
+    if (site.removed == 8)
+      removed.push_back(off + 4);
+  }
+
   // A region starts at a word-aligned pool section and contains only regular
   // sections with alignment <= 4 in one input-section description. Deleting
   // whole words preserves all padding within it, so relative positions can
@@ -1191,6 +1304,10 @@ bool RISCC::relaxSection(InputSection &sec) const {
     if (c.sec == &sec && c.compact)
       aux.relocTypes[c.marker] = R_RISCC_JALZ8;
 
+  for (FrameSite site : frames)
+    if (site.sec == &sec)
+      aux.relocTypes[site.index] = R_RISCC_RELAX_FRAME;
+
   auto deleteLiteral = [&](size_t index) {
     for (const LiteralSection &pool : literalSections)
       if (pool.sec == &sec)
@@ -1217,6 +1334,8 @@ bool RISCC::relaxSection(InputSection &sec) const {
   for (auto [i, rel] : llvm::enumerate(rels)) {
     uint32_t &current = aux.relocDeltas[i];
     uint32_t remove = deleteLiteral(i) ? 4 : 0;
+    if (aux.relocTypes[i] == R_RISCC_RELAX_FRAME)
+      remove = rel.sym->getName() == "__riscc_frame_push" ? 4 : 8;
     if (aux.relocTypes[i] == R_RISCC_JALZ8) {
       bool split = !(ctx.arg.eflags & EF_RISCC_RC32) &&
                    read16le(sec.content().data() + rel.offset) == 0x8100;
@@ -1279,9 +1398,8 @@ bool RISCC::orderCallees() const {
   };
   for (const DirectCall &c : directCalls)
     count(c.sec->relocs()[c.marker], 1);
-  // Only charge RC32 pairs that are profitable even when no other callee
-  // fits. Moving a function can cost one shared literal, so require a
-  // saving larger than that word before disturbing its layout.
+  // Credit each independently usable RC32 pair. Mixed-target pairs can
+  // still shorten after layout, but neither target alone guarantees a win.
   DenseSet<std::pair<unsigned, InputSection *>> odd;
   for (const CallRelaxation &c : callRelaxations) {
     if (!c.valid || !c.run)
@@ -1314,10 +1432,10 @@ bool RISCC::orderCallees() const {
       uint64_t start = sections.front()->getVA();
       if (start > 510)
         return false;
-      unsigned minimum = (ctx.arg.eflags & EF_RISCC_RC32) ? 4 : 1;
+      const bool rc32 = ctx.arg.eflags & EF_RISCC_RC32;
       SmallVector<InputSection *> choices;
       for (InputSection *s : sections)
-        if (uses.lookup(s) >= minimum)
+        if (uses.contains(s))
           choices.push_back(s);
       if (choices.empty() || llvm::all_of(choices, [](InputSection *s) {
             return s->getVA() <= 510;
@@ -1328,6 +1446,10 @@ bool RISCC::orderCallees() const {
                std::pair(uses.lookup(b), b->size);
       });
       InputSection *final = *last;
+      // A single pair saves only one word. Use it to fill spare space, but
+      // do not reorder the page solely for such marginal candidates.
+      if (rc32 && uses.lookup(final) < 4)
+        return false;
       choices.erase(last);
       llvm::stable_sort(choices, [&](auto *a, auto *b) {
         return uses.lookup(a) * b->size > uses.lookup(b) * a->size;
@@ -1336,7 +1458,9 @@ bool RISCC::orderCallees() const {
       for (auto *s : choices) {
         uint64_t end = alignTo(start, s->addralign) + s->size;
         if (alignTo(end, final->addralign) <= 510) {
-          rank.try_emplace(s, rank.size());
+          // Preserve locality between RC32 functions that may share literal
+          // words. Losing one shared word cancels a whole pair of calls.
+          rank.try_emplace(s, rc32 ? 0 : rank.size());
           start = end;
         }
       }
@@ -1388,10 +1512,18 @@ bool RISCC::relaxOnce(int pass) const {
   llvm::TimeTraceScope timeScope("RISC-C relaxOnce");
   if (pass == 0) {
     initRelaxation();
-    if (orderCallees())
+    selectFrames();
+    if (!frames.empty())
       return true;
   }
+  // Place ordinary calls after the new helpers have addresses.
+  if (pass == (frames.empty() ? 0 : 1) && orderCallees())
+    return true;
 
+  llvm::erase_if(frames, [&](FrameSite site) {
+    uint64_t va = site.sec->relocs()[site.index].sym->getVA(ctx);
+    return va > 510 || (va & 1);
+  });
   for (CallRelaxation &call : callRelaxations) {
     if (!call.valid) {
       call.relaxed = false;
@@ -1508,13 +1640,29 @@ void RISCC::finalizeRelax(int passes) const {
         if (!remove && !rewrite)
           continue;
 
-        const Relocation &rel = rels[i];
-        size_t copy = rel.offset - offset;
+        Relocation &rel = rels[i];
+        uint64_t start = rel.offset;
+        size_t copy = start - offset;
         memcpy(p, old.data() + offset, copy);
         p += copy;
 
         uint32_t keep = 0;
-        if (aux.relocTypes[i] == R_RISCC_JALZ8) {
+        if (aux.relocTypes[i] == R_RISCC_RELAX_FRAME) {
+          rel.expr = R_ABS;
+          rel.type = R_RISCC_JALZ8;
+          if (remove == 4) {
+            write16le(p, 0xbf00);
+            write16le(p + 2, stackWord(6, 0, true));
+            write16le(p + 4, adjustSP(-(old[start + 2] & 0xfe)));
+            keep = 6;
+          } else {
+            rel.offset += 2;
+            write16le(p, adjustSP(old[start]));
+            write16le(p + 2, 0xbf00);
+            keep = 4;
+          }
+          p += keep;
+        } else if (aux.relocTypes[i] == R_RISCC_JALZ8) {
           write16le(p, 0xbf00);
           keep = 2;
           p += keep;
@@ -1524,7 +1672,7 @@ void RISCC::finalizeRelax(int passes) const {
           keep = 4;
           p += keep;
         }
-        offset = rel.offset + keep + remove;
+        offset = start + keep + remove;
       }
       memcpy(p, old.data() + offset, old.size() - offset);
       sec->content_ = out;
@@ -1700,6 +1848,7 @@ void RISCC::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     *loc = static_cast<uint8_t>((encoded << 1) | (encoded >> 7));
     break;
   }
+  case R_RISCC_RELAX_FRAME:
   case R_RISCC_RELAX_JALZ:
   case R_RISCC_RELAX_CALL:
   case R_RISCC_RELAX_TAIL:

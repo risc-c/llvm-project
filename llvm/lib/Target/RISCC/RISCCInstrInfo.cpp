@@ -8,7 +8,6 @@
 
 #include "RISCCInstrInfo.h"
 #include "RISCC.h"
-#include "RISCCCallPolicy.h"
 #include "RISCCMachineFunctionInfo.h"
 #include "RISCCMatInt.h"
 #include "RISCCSubtarget.h"
@@ -165,18 +164,25 @@ bool llvm::useRISCCJalzRegions(const MachineFunction &MF) {
 bool RISCCInstrInfo::isFunctionSafeToOutlineFrom(
     MachineFunction &MF, bool OutlineFromLinkOnceODRs) const {
   const Function &F = MF.getFunction();
-  // Only compact regions publish the S7 clobber before IPRA. A planned
-  // entry constrains the address, but user sections must stay isolated.
+  // Only compact regions publish the S7 clobber before IPRA.
   const bool Compact = useRISCCJalzRegions(MF);
-  if (F.hasSection() &&
-      !(Compact && F.hasLocalLinkage() && isRISCCPlannedEntry(F)))
+  if (F.hasSection() || STI.isNano() || !F.hasOptSize() || F.hasOptNone() ||
+      (MF.getTarget().Options.EnableIPRA && !Compact) ||
+      F.hasFnAttribute(Attribute::Naked) || F.hasFnAttribute("interrupt") ||
+      F.hasPersonalityFn() || F.hasFnAttribute(Attribute::UWTable) ||
+      (!OutlineFromLinkOnceODRs && F.hasLinkOnceODRLinkage()))
     return false;
-  return !STI.isNano() && F.hasOptSize() && !F.hasOptNone() &&
-         (!MF.getTarget().Options.EnableIPRA || Compact) &&
-         !F.hasFnAttribute(Attribute::Naked) && !F.hasFnAttribute("interrupt") &&
-         !F.hasPersonalityFn() &&
-         !F.hasFnAttribute(Attribute::UWTable) &&
-         (OutlineFromLinkOnceODRs || !F.hasLinkOnceODRLinkage());
+
+  // The outliner maps all blocks immediately after this hook. Refresh the
+  // snapshot on each mapping round, not once per candidate block.
+  auto &Loops = MF.getInfo<RISCCMachineFunctionInfo>()->getOutlinerLoopBlocks();
+  Loops = SmallBitVector(MF.getNumBlockIDs());
+  MachineDominatorTree MDT(MF);
+  MachineLoopInfo MLI(MDT);
+  for (const auto &MBB : MF)
+    if (MLI.getLoopFor(&MBB))
+      Loops.set(MBB.getNumber());
+  return true;
 }
 
 bool RISCCInstrInfo::shouldOutlineFromFunctionByDefault(
@@ -219,9 +225,8 @@ bool RISCCInstrInfo::isMBBSafeToOutlineFrom(MachineBasicBlock &MBB,
   if (!TargetInstrInfo::isMBBSafeToOutlineFrom(MBB, Flags) ||
       linkLiveOut(MBB, RI))
     return false;
-  MachineDominatorTree MDT(*MBB.getParent());
-  MachineLoopInfo MLI(MDT);
-  if (!MLI.getLoopFor(&MBB))
+  auto *Info = MBB.getParent()->getInfo<RISCCMachineFunctionInfo>();
+  if (!Info->getOutlinerLoopBlocks().test(MBB.getNumber()))
     return true;
   if (!useRISCCJalzRegions(*MBB.getParent()))
     return false;

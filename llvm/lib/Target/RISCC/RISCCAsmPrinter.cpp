@@ -47,55 +47,59 @@ class RISCCAsmPrinter final : public AsmPrinter {
   SmallPtrSet<const MachineInstr *, 16> RelaxableBranches;
   SmallPtrSet<const MCSymbol *, 16> BranchLiterals;
 
-  void emitJalzFrame(bool Push) {
-    StringRef Name = Push ? "__riscc_jalz_push3" : "__riscc_jalz_pop3";
-    MCSymbol *Helper = OutContext.getOrCreateSymbol(Name);
-    if (!Helper->isDefined()) {
-      // These helpers are created after IR COMDAT resolution. Weak hidden
-      // symbols also coalesce definitions across native and LTO objects.
+  // The unrelaxed sequence works on its own, including with --no-relax.
+  void markFrame(bool Push) {
+    if (!CanShortenCalls)
+      return;
+    StringRef Name = Push ? "__riscc_frame_push" : "__riscc_frame_pop";
+    auto *Entry = OutContext.getOrCreateSymbol(Name);
+    if (!Entry->isDefined()) {
+      // LLD fills this empty COMDAT only if enough live sites can share it.
       OutStreamer->pushSection();
       OutStreamer->switchSection(OutContext.getELFSection(
           ".text.zentry." + Name, ELF::SHT_PROGBITS,
           ELF::SHF_ALLOC | ELF::SHF_EXECINSTR | ELF::SHF_GROUP, 0, Name, true));
       OutStreamer->emitCodeAlignment(Align(2), getSubtargetInfo());
-      OutStreamer->emitSymbolAttribute(Helper, MCSA_Weak);
-      OutStreamer->emitSymbolAttribute(Helper, MCSA_Hidden);
-      OutStreamer->emitLabel(Helper);
-
-      const auto &ST = MF->getSubtarget<RISCCSubtarget>();
-      const auto &TII = *ST.getInstrInfo();
-      int Slot = ST.getSlotSize();
-      auto AdjustSP = [&](int Delta) {
-        EmitToStreamer(*OutStreamer,
-                       MCInstBuilder(TII.getNativeOpcode(RISCC::ADDI))
-                           .addReg(RISCC::R7)
-                           .addReg(RISCC::R7)
-                           .addImm(Delta));
-      };
-      if (Push)
-        AdjustSP(-4 * Slot);
-      unsigned Op = TII.getNativeOpcode(Push ? RISCC::ST : RISCC::LD);
-      int Offset = 0;
-      for (MCRegister Reg : {RISCC::R6, RISCC::R5, RISCC::R4, RISCC::R0}) {
-        EmitToStreamer(
-            *OutStreamer,
-            MCInstBuilder(Op).addReg(Reg).addReg(RISCC::R7).addImm(Offset));
-        Offset += Slot;
-      }
-      if (Push) {
-        EmitToStreamer(*OutStreamer,
-                       MCInstBuilder(RISCC::RET).addReg(RISCC::S7));
-      } else {
-        AdjustSP(4 * Slot);
-        EmitToStreamer(
-            *OutStreamer,
-            MCInstBuilder(RISCC::JALR).addReg(RISCC::S0).addReg(RISCC::R0));
-      }
+      OutStreamer->emitSymbolAttribute(Entry, MCSA_Weak);
+      OutStreamer->emitSymbolAttribute(Entry, MCSA_Hidden);
+      OutStreamer->emitLabel(Entry);
       OutStreamer->popSection();
     }
-    EmitToStreamer(*OutStreamer,
-                   MCInstBuilder(RISCC::JALZ)
-                       .addExpr(MCSymbolRefExpr::create(Helper, OutContext)));
+    auto *Site = OutContext.createTempSymbol();
+    OutStreamer->emitRelocDirective(*MCSymbolRefExpr::create(Site, OutContext),
+                                   "R_RISCC_RELAX_FRAME",
+                                   MCSymbolRefExpr::create(Entry, OutContext));
+    OutStreamer->emitLabel(Site);
+  }
+
+  void emitFrameBody(bool Push, int Size) {
+    markFrame(Push);
+    const auto &ST = MF->getSubtarget<RISCCSubtarget>();
+    const auto &TII = *ST.getInstrInfo();
+    int Slot = ST.getSlotSize();
+    auto AdjustSP = [&](int Delta) {
+      EmitToStreamer(*OutStreamer,
+                     MCInstBuilder(TII.getNativeOpcode(RISCC::ADDI))
+                         .addReg(RISCC::R7)
+                         .addReg(RISCC::R7)
+                         .addImm(Delta));
+    };
+    if (Push)
+      AdjustSP(-Size);
+    unsigned Op = TII.getNativeOpcode(Push ? RISCC::ST : RISCC::LD);
+    int Offset = Size - 4 * Slot;
+    for (MCRegister Reg : {RISCC::R6, RISCC::R5, RISCC::R4, RISCC::R0}) {
+      EmitToStreamer(
+          *OutStreamer,
+          MCInstBuilder(Op).addReg(Reg).addReg(RISCC::R7).addImm(Offset));
+      Offset += Slot;
+    }
+    if (!Push) {
+      AdjustSP(Size);
+      EmitToStreamer(
+          *OutStreamer,
+          MCInstBuilder(RISCC::JALR).addReg(RISCC::S0).addReg(RISCC::R0));
+    }
   }
 
   bool CanShortenCalls = false;
@@ -281,9 +285,10 @@ public:
                                       LiteralExpr);
       OutStreamer->emitLabel(Site);
     }
-    if (MI->getOpcode() == RISCC::JALZ_PUSH ||
-        MI->getOpcode() == RISCC::JALZ_POP) {
-      emitJalzFrame(MI->getOpcode() == RISCC::JALZ_PUSH);
+    if (MI->getOpcode() == RISCC::RELAX_PUSH ||
+        MI->getOpcode() == RISCC::RELAX_POP) {
+      emitFrameBody(MI->getOpcode() == RISCC::RELAX_PUSH,
+                    MI->getOperand(0).getImm());
       return;
     }
     MCInst Out;

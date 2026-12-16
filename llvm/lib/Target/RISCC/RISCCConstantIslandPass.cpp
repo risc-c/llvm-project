@@ -1568,7 +1568,6 @@ public:
       : MF(&MF), TII(*MF.getSubtarget<RISCCSubtarget>().getInstrInfo()) {}
 
   bool run() {
-    surveyRISCCJalzCalls(*MF);
     bool Changed = removeForwardingBlocks(*MF);
     Changed |= shortenExitBranches(*MF);
     if (!MF->getSubtarget<RISCCSubtarget>().isRC32())

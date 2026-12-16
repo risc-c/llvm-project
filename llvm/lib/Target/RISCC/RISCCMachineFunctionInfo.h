@@ -9,6 +9,7 @@
 #ifndef LLVM_LIB_TARGET_RISCC_RISCCMACHINEFUNCTIONINFO_H
 #define LLVM_LIB_TARGET_RISCC_RISCCMACHINEFUNCTIONINFO_H
 
+#include "llvm/ADT/SmallBitVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include <optional>
@@ -26,6 +27,7 @@ private:
   // ABI facts about entry registers. They describe the incoming values, not
   // later uses of those physical registers or arbitrary private arguments.
   SmallVector<ArgumentExtension, 6> ArgumentExtensions;
+  SmallBitVector OutlinerLoopBlocks;
   bool JalzFrame = false;
   int LRSpillFI = -1;
   int BranchRelaxationSpillFI = -1;
@@ -54,6 +56,7 @@ public:
   ArrayRef<ArgumentExtension> getArgumentExtensions() const {
     return ArgumentExtensions;
   }
+  SmallBitVector &getOutlinerLoopBlocks() { return OutlinerLoopBlocks; }
   bool hasJalzFrame() const { return JalzFrame; }
   void setJalzFrame() {
     JalzFrame = true;

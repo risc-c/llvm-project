@@ -683,15 +683,16 @@ def RET_REG : Pseudo<(outs), (ins GPR:$ra)> {
   let Size = 2;
 }
 
-// PUSH saves the incoming link in R0 along with R4-R6. POP returns directly
-// through that saved address, not the new S7 link written by JALZ.
-let Predicates = [NoNanoPred], Size = 2, isCodeGenOnly = 1,
-    hasSideEffects = 1 in {
-  let Uses = [R0, R4, R5, R6, R7], Defs = [R7, S7], mayStore = 1, mayLoad = 0 in
-  def JALZ_PUSH : Pseudo<(outs), (ins)>;
+// Inline fallbacks for LLD. PUSH takes the incoming link in R0; either
+// region may become a compact call, so expose the S7 clobber before IPRA.
+let Predicates = [NoNanoPred], isCodeGenOnly = 1, hasSideEffects = 1 in {
+  let Uses = [R0, R4, R5, R6, R7], Defs = [R7, S7], mayStore = 1,
+      mayLoad = 0, Size = 10 in
+  def RELAX_PUSH : Pseudo<(outs), (ins i32imm:$size)>;
   let Uses = [R7], Defs = [R0, R4, R5, R6, R7, S7], mayLoad = 1, mayStore = 0,
-      isReturn = 1, isTerminator = 1, isBarrier = 1 in
-  def JALZ_POP : Pseudo<(outs), (ins)>;
+      isReturn = 1, isTerminator = 1, isBarrier = 1, Size = 12,
+      isNotDuplicable = 1 in
+  def RELAX_POP : Pseudo<(outs), (ins i32imm:$size)>;
 }
 
 let Predicates = [IsNanoPred], isReturn = 1, isTerminator = 1,
