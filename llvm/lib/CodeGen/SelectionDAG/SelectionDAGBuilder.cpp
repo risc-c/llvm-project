@@ -13001,12 +13001,19 @@ void SelectionDAGBuilder::visitSwitch(const SwitchInst &SI) {
   WorkList.push_back(
       {PeeledSwitchMBB, First, Last, nullptr, nullptr, DefaultProb});
 
+  // Decide once for the whole tree. At minsize no case was peeled, so an
+  // unchanged count means no ranges, jump tables or bit tests were formed.
+  bool AllowSplit =
+      TM.getOptLevel() != CodeGenOptLevel::None &&
+      (!SI.getFunction()->hasMinSize() ||
+       (Clusters.size() == SI.getNumCases() &&
+        DAG.getTargetLoweringInfo().shouldSplitSwitchForMinSize(
+            SI.getNumCases(), First->Low->getValue(), Last->High->getValue())));
   while (!WorkList.empty()) {
     SwitchWorkListItem W = WorkList.pop_back_val();
     unsigned NumClusters = W.LastCluster - W.FirstCluster + 1;
 
-    if (NumClusters > 3 && TM.getOptLevel() != CodeGenOptLevel::None &&
-        !DefaultMBB->getParent()->getFunction().hasMinSize()) {
+    if (NumClusters > 3 && AllowSplit) {
       // For optimized builds, lower large range as a balanced binary tree.
       splitWorkItem(WorkList, W, SI.getCondition(), SwitchMBB);
       continue;

@@ -1436,6 +1436,16 @@ static bool foldConstantBranch(MachineBasicBlock &MBB, uint32_t Value,
   return true;
 }
 
+static DenseMap<unsigned, unsigned> countPoolUses(const MachineFunction &MF) {
+  DenseMap<unsigned, unsigned> Uses;
+  for (const MachineBasicBlock &MBB : MF)
+    for (const MachineInstr &MI : MBB)
+      for (const MachineOperand &MO : MI.operands())
+        if (MO.isCPI())
+          ++Uses[MO.getIndex()];
+  return Uses;
+}
+
 static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
   const auto &STI = MF.getSubtarget<RISCCSubtarget>();
   const MCRegister SP = STI.getStackPointer();
@@ -1444,6 +1454,11 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
   using State = SmallVector<PhysicalValue, 17>;
   DenseMap<const MachineBasicBlock *, State> ExitValues;
   DenseMap<unsigned, PhysicalValue> LiteralValues;
+  DenseMap<const Constant *, PhysicalValue> GlobalBases;
+  DenseMap<unsigned, unsigned> PoolUses;
+  if (STI.isRC32() && MF.getFunction().hasOptSize() &&
+      !MF.getConstantPool()->isEmpty())
+    PoolUses = countPoolUses(MF);
   DenseMap<unsigned, std::pair<PhysicalValue, PhysicalValue>> Differences;
   unsigned NextValue = 1;
   const uint32_t Mask = STI.isRC32() ? UINT32_MAX : UINT16_MAX;
@@ -1609,6 +1624,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
       std::optional<PhysicalValue> Result;
       unsigned Op = MI.getOpcode();
       bool IsLiteral = false;
+      bool SharedAddress = false;
       // If D already contains S+A, rebuilding S+B needs only D += B-A.
       // The copied intermediate value must not be observed. Leave memory
       // instructions in place and preserve the original instruction count
@@ -1678,15 +1694,39 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
         unsigned CPI = MI.getOperand(1).getIndex();
         const auto &Entry = MF.getConstantPool()->getConstants()[CPI];
         Dst = MI.getOperand(0).getReg();
-        if (!Entry.isMachineConstantPoolEntry() &&
-            isa<ConstantInt>(Entry.Val.ConstVal)) {
-          const auto *C = cast<ConstantInt>(Entry.Val.ConstVal);
+        const auto *C = Entry.isMachineConstantPoolEntry()
+                            ? nullptr
+                            : dyn_cast<ConstantInt>(Entry.Val.ConstVal);
+        if (C) {
           if (C->getBitWidth() == (STI.isRC32() ? 32u : 16u))
             Result = PhysicalValue{0, uint32_t(C->getZExtValue()) & Mask};
-        } else {
-          auto It = LiteralValues.try_emplace(CPI, Fresh()).first;
-          Result = It->second;
+        } else if (STI.isRC32() && MF.getFunction().hasOptSize() &&
+                   !Entry.isMachineConstantPoolEntry()) {
+          // lowerGlobalAddress emits ptrtoint(symbol) [+ addend]. Keep the
+          // addend separate so a resident base can serve nearby narrow fields
+          // even when each address occupies a different constant pool slot.
+          const Constant *Base = Entry.Val.ConstVal;
+          uint32_t Offset = 0;
+          if (auto *Expr = dyn_cast<ConstantExpr>(Base);
+              Expr && Expr->getOpcode() == Instruction::Add &&
+              Expr->getType()->isIntegerTy(32) &&
+              isa<ConstantInt>(Expr->getOperand(1))) {
+            Base = Expr->getOperand(0);
+            Offset = cast<ConstantInt>(Expr->getOperand(1))->getZExtValue();
+          }
+          if (auto *Ptr = dyn_cast<ConstantExpr>(Base);
+              Ptr && Ptr->getOpcode() == Instruction::PtrToInt &&
+              Ptr->getType()->isIntegerTy(32) &&
+              isa<GlobalValue>(Ptr->getOperand(0))) {
+            Result = GlobalBases.try_emplace(Base, Fresh()).first->second;
+            Result->Offset = Offset;
+            // Avoid adding address dependencies when another use still
+            // requires the same pool word. Exact register copies remain free.
+            SharedAddress = PoolUses.lookup(CPI) > 1;
+          }
         }
+        if (!Result && !C)
+          Result = LiteralValues.try_emplace(CPI, Fresh()).first->second;
         IsLiteral = Result.has_value();
       } else if (!STI.isRC32() &&
                  (Op == RISCC::LDI16 || Op == RISCC::LUI) &&
@@ -1765,7 +1805,7 @@ static bool removeRepeatedPhysicalValues(MachineFunction &MF) {
       // live temporary: the replacement must be a single instruction.
       // Pool users can then disappear even when the constant was originally
       // shared at several sites. The same relation also handles RC16 LDI16.
-      if (MF.getFunction().hasOptSize() && IsLiteral &&
+      if (MF.getFunction().hasOptSize() && IsLiteral && !SharedAddress &&
           Dst != SP && MI.getOpcode() == Op && !MI.isBundled()) {
         bool Replaced = false;
         for (MCPhysReg Reg : *STI.getGPRClass()) {
@@ -1867,12 +1907,7 @@ static bool synthesizeUnsharedConstants(MachineFunction &MF) {
   if (!STI.isRC32() || !MF.getFunction().hasOptSize())
     return false;
   const auto &TII = *STI.getInstrInfo();
-  DenseMap<unsigned, unsigned> Uses;
-  for (const MachineBasicBlock &MBB : MF)
-    for (const MachineInstr &MI : MBB)
-      for (const MachineOperand &MO : MI.operands())
-        if (MO.isCPI())
-          ++Uses[MO.getIndex()];
+  auto Uses = countPoolUses(MF);
   bool Changed = false;
   for (MachineBasicBlock &MBB : MF) {
     for (auto I = MBB.begin(); I != MBB.end();) {

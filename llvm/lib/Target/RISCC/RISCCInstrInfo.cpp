@@ -132,7 +132,10 @@ bool RISCCInstrInfo::isReMaterializableImpl(const MachineInstr &MI) const {
       return false;
     // A folded local address with one use can replace a spill/reload pair
     // without duplicating code. Speed builds avoid sinking into hot loops.
-    if (FI >= 0 && Offset && MF.getFunction().hasOptSize() &&
+    // At minsize RC16 also benefits for a bare local base. RC32's larger
+    // slots make the final displacement more likely to require extra adds.
+    bool BareLocal = !STI.isRC32() && MF.getFunction().hasMinSize();
+    if (FI >= 0 && (Offset || BareLocal) && MF.getFunction().hasOptSize() &&
         MRI.hasOneNonDBGUse(Dst))
       return true;
   }

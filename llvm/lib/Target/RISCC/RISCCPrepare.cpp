@@ -881,10 +881,22 @@ static bool reuseLoopAddresses(const DominatorTree &DT, const LoopInfo &LI) {
     BasicBlock *Latch = L->getLoopLatch();
     if (!Preheader || !Latch)
       continue;
-    for (Instruction &I : make_early_inc_range(*Header)) {
-      auto *GEP = dyn_cast<GetElementPtrInst>(&I);
-      if (!GEP)
-        continue;
+    SmallVector<GetElementPtrInst *, 4> Candidates;
+    auto Collect = [&](BasicBlock *BB) {
+      for (Instruction &I : *BB)
+        if (auto *GEP = dyn_cast<GetElementPtrInst>(&I))
+          Candidates.push_back(GEP);
+    };
+    Collect(Header);
+    // A top-tested loop keeps the index PHI in the header but uses it in
+    // the body. Only speculate the flag-free address, never its loads.
+    if (L->isLoopExiting(Header))
+      if (auto *Br = dyn_cast<CondBrInst>(Header->getTerminator()))
+        for (BasicBlock *Body : successors(Br))
+          if (L->contains(Body) && Body != Header &&
+              Body->getSinglePredecessor() == Header && DT.dominates(Body, Latch))
+            Collect(Body);
+    for (GetElementPtrInst *GEP : Candidates) {
       PHINode *Index = nullptr;
       unsigned IndexOp = 0;
       bool Eligible = true;

@@ -35,6 +35,30 @@ exit:
   ret i16 0
 }
 
+; A top-tested loop can skip its body entirely. Carry only the address.
+define void @top_test(ptr %base, i16 %limit) minsize optsize {
+; COMMON-LABEL: define void @top_test
+; COMMON: %[[FIRST:.*]] = getelementptr i16, ptr %base, i16 0
+; COMMON: %address.carried = phi ptr [ %[[FIRST]], %entry ], [ %back, %body ]
+; COMMON: body:
+; COMMON: load volatile i16, ptr %address.carried
+; COMMON: %back = getelementptr i16, ptr %base, i16 %next
+entry:
+  br label %header
+header:
+  %i = phi i16 [ 0, %entry ], [ %next, %body ]
+  %done = icmp eq i16 %i, %limit
+  br i1 %done, label %exit, label %body
+body:
+  %addr = getelementptr inbounds i16, ptr %base, i16 %i
+  %next = load volatile i16, ptr %addr
+  %back = getelementptr inbounds i16, ptr %base, i16 %next
+  store volatile i16 %i, ptr %back
+  br label %header
+exit:
+  ret void
+}
+
 ; A different base prevents carrying the backedge address.
 define i16 @different_base(ptr %base, ptr %other, i16 %limit) {
 entry:

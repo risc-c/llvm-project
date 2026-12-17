@@ -1,0 +1,85 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-postra-optimize -verify-machineinstrs %s -o - | FileCheck %s
+
+--- |
+  @a = external global [512 x i8]
+  @b = external global [512 x i8]
+  define void @advance() optsize { ret void }
+  define void @from_base() minsize optsize { ret void }
+  define void @independent() minsize optsize { ret void }
+  define void @shared() minsize optsize { ret void }
+...
+---
+# CHECK-LABEL: name: advance
+# CHECK: $r1 = LDPC %const.0
+# CHECK: $r1 = ADDI32 {{.*}}$r1, -128
+# CHECK-NOT: LDPC
+# CHECK: RETS
+name: advance
+tracksRegLiveness: true
+constants:
+  - { id: 0, value: 'i32 add (i32 ptrtoint (ptr @a to i32), i32 133)', alignment: 4 }
+  - { id: 1, value: 'i32 add (i32 ptrtoint (ptr @a to i32), i32 5)', alignment: 4 }
+body: |
+  bb.0:
+    liveins: $s3, $r3
+    $r1 = LDPC %const.0 :: (load (s32) from constant-pool)
+    ST32 $r1, $r3, 0 :: (store (s32))
+    $r1 = LDPC %const.1 :: (load (s32) from constant-pool)
+    RETS implicit $s3, implicit $r1
+...
+---
+# CHECK-LABEL: name: from_base
+# CHECK: $r2 = LDPC %const.0
+# CHECK-NEXT: CMPI32 {{.*}}$r2, -128, implicit-def $r0
+name: from_base
+tracksRegLiveness: true
+constants:
+  - { id: 0, value: 'i32 ptrtoint (ptr @a to i32)', alignment: 4 }
+  - { id: 1, value: 'i32 add (i32 ptrtoint (ptr @a to i32), i32 128)', alignment: 4 }
+body: |
+  bb.0:
+    liveins: $s3
+    $r2 = LDPC %const.0 :: (load (s32) from constant-pool)
+    $r0 = LDPC %const.1 :: (load (s32) from constant-pool)
+    RETS implicit $s3, implicit $r0, implicit $r2
+...
+---
+# Neither an out-of-range offset nor an unrelated global is reusable.
+# CHECK-LABEL: name: independent
+# CHECK-COUNT-3: LDPC
+name: independent
+tracksRegLiveness: true
+constants:
+  - { id: 0, value: 'i32 ptrtoint (ptr @a to i32)', alignment: 4 }
+  - { id: 1, value: 'i32 add (i32 ptrtoint (ptr @a to i32), i32 129)', alignment: 4 }
+  - { id: 2, value: 'i32 add (i32 ptrtoint (ptr @b to i32), i32 130)', alignment: 4 }
+body: |
+  bb.0:
+    liveins: $s3, $r3
+    $r2 = LDPC %const.0 :: (load (s32) from constant-pool)
+    $r0 = LDPC %const.1 :: (load (s32) from constant-pool)
+    ST32 $r0, $r3, 0 :: (store (s32))
+    $r0 = LDPC %const.2 :: (load (s32) from constant-pool)
+    RETS implicit $s3, implicit $r0, implicit $r2
+...
+---
+# CHECK-LABEL: name: shared
+# CHECK: $r2 = LDPC %const.0
+# CHECK-NEXT: $r0 = LDPC %const.1
+name: shared
+tracksRegLiveness: true
+constants:
+  - { id: 0, value: 'i32 ptrtoint (ptr @a to i32)', alignment: 4 }
+  - { id: 1, value: 'i32 add (i32 ptrtoint (ptr @a to i32), i32 3)', alignment: 4 }
+body: |
+  bb.0:
+    liveins: $s3, $r3
+    $r2 = LDPC %const.0 :: (load (s32) from constant-pool)
+    $r0 = LDPC %const.1 :: (load (s32) from constant-pool)
+    ST32 $r0, $r3, 0 :: (store (s32))
+    $r0 = LDI32 0
+    ST32 $r0, $r3, 4 :: (store (s32))
+    $r0 = LDPC %const.1 :: (load (s32) from constant-pool)
+    RETS implicit $s3, implicit $r0, implicit $r2
+...

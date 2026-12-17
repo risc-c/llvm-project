@@ -58,6 +58,9 @@ class RISCCTargetLowering final : public TargetLowering {
   SDValue lowerMULLOHI(SDValue, SelectionDAG &, bool Signed) const;
   SDValue lowerMul(SDValue, SelectionDAG &) const;
   SDValue lowerUDivRem(SDValue, SelectionDAG &) const;
+  bool useMinSizeReciprocal() const;
+  SDValue buildConstantDivRem(SDNode *, SelectionDAG &,
+                              DAGCombinerInfo * = nullptr) const;
   SDValue lowerDivRem(SDValue, SelectionDAG &) const;
   SDValue lowerVASTART(SDValue, SelectionDAG &) const;
   SDValue lowerCallResult(SDValue, SDValue, CallingConv::ID, bool,
@@ -94,6 +97,16 @@ public:
                                      CombineLevel) const override;
   bool isLegalAddImmediate(int64_t) const override;
   bool isLegalICmpImmediate(int64_t) const override;
+  bool shouldSplitSwitchForMinSize(unsigned NumCases, const APInt &Low,
+                                   const APInt &High) const override {
+    // Sparse RC32 dispatch can share cheap ordering tests instead of
+    // keeping a long chain of equality comparisons live across blocks.
+    if (!isTypeLegal(MVT::i32) || NumCases < 8 || Low.getBitWidth() > 32 ||
+        !isLegalICmpImmediate(Low.getSExtValue()) ||
+        !isLegalICmpImmediate(High.getSExtValue()))
+      return false;
+    return (High - Low).getZExtValue() + 1 >= 4ULL * NumCases;
+  }
   bool shouldConvertConstantLoadToIntImm(const APInt &, Type *) const override;
   bool isIntDivCheap(EVT, AttributeList) const override;
   // Size builds still use shifts/masks for power-of-two divisors. Only the

@@ -20,6 +20,7 @@
 #include "llvm/Analysis/MemorySSAUpdater.h"
 #include "llvm/Analysis/ScalarEvolution.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
+#include "llvm/IR/Instructions.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Utils/LoopRotationUtils.h"
@@ -71,20 +72,72 @@ void LoopRotatePass::printPipeline(
   OS << ">";
 }
 
+// If the entry test folds to the body, rotation can merge the old header
+// into the latch, replacing an unconditional backedge with the original test.
+// This also exposes loops whose body runs exactly once to later simplification.
+static bool isProfitableAtMinSize(Loop &L, const SimplifyQuery &SQ) {
+  BasicBlock *Header = L.getHeader();
+  auto *BI = dyn_cast<CondBrInst>(Header->getTerminator());
+  if (!BI || !L.isLoopExiting(Header) || Header->hasAddressTaken())
+    return false;
+
+  // Don't duplicate any other work, or introduce a new live range for the
+  // result of the comparison.
+  auto *Cmp = dyn_cast<ICmpInst>(BI->getCondition());
+  if (!Cmp || !Cmp->hasOneUse() || Cmp != &*Header->getFirstNonPHIIt() ||
+      Cmp->getNextNode() != BI || L.hasLoopInvariantOperands(Cmp))
+    return false;
+
+
+  BasicBlock *Preheader = L.getLoopPreheader();
+  BasicBlock *Latch = L.getLoopLatch();
+  if (!Preheader || !Latch || !isa<UncondBrInst>(Latch->getTerminator()) ||
+      L.getExitingBlock() != Header)
+    return false;
+
+  // Model the same PHI substitution and simplification as LoopRotation.
+  // In particular, a constant exit on entry would *not* remove the guard.
+  auto OnEntry = [Header, Preheader](Value *V) {
+    auto *PN = dyn_cast<PHINode>(V);
+    return PN && PN->getParent() == Header
+               ? PN->getIncomingValueForBlock(Preheader)
+               : V;
+  };
+  Value *Left = OnEntry(Cmp->getOperand(0));
+  Value *Right = OnEntry(Cmp->getOperand(1));
+  // Avoid multi-register tests alongside live latch values. Small constant
+  // bounds and starts can still expose a narrow induction variable.
+  unsigned NativeBits = SQ.DL.getLargestLegalIntTypeSizeInBits();
+  if (NativeBits && SQ.DL.getTypeSizeInBits(Left->getType()) > NativeBits) {
+    auto Fits = [NativeBits](Value *V) {
+      auto *C = dyn_cast<ConstantInt>(V);
+      return C && C->getValue().isSignedIntN(NativeBits);
+    };
+    if (!Fits(Left) || !Fits(Right))
+      return false;
+  }
+  Value *EntryCond = simplifyICmpInst(
+      Cmp->getCmpPredicate(), Left, Right,
+      SQ.getWithInstruction(Preheader->getTerminator()));
+  auto *Cond = dyn_cast_or_null<ConstantInt>(EntryCond);
+  return Cond && L.contains(BI->getSuccessor(Cond->isZero()));
+}
+
 PreservedAnalyses LoopRotatePass::run(Loop &L, LoopAnalysisManager &AM,
                                       LoopStandardAnalysisResults &AR,
                                       LPMUpdater &) {
-  // Vectorization requires loop-rotation. Use default threshold for loops the
-  // user explicitly marked for vectorization, even when header duplication is
-  // disabled.
-  int Threshold = EnableHeaderDuplication &&
-                          (!L.getHeader()->getParent()->hasMinSize() ||
-                           EnableLoopHeaderDuplicationAtMinSize ||
-                           hasVectorizeTransformation(&L) == TM_ForcedByUser)
-                      ? DefaultRotationThreshold
-                      : 0;
   const DataLayout &DL = L.getHeader()->getDataLayout();
   const SimplifyQuery SQ = getBestSimplifyQuery(AR, DL);
+
+  // Vectorization requires loop rotation. Otherwise keep the minsize veto
+  // unless the duplicated test is expected to disappear.
+  unsigned Threshold = 0;
+  if (EnableHeaderDuplication &&
+      (!L.getHeader()->getParent()->hasMinSize() ||
+       EnableLoopHeaderDuplicationAtMinSize ||
+       hasVectorizeTransformation(&L) == TM_ForcedByUser ||
+       isProfitableAtMinSize(L, SQ)))
+    Threshold = DefaultRotationThreshold;
 
   std::optional<MemorySSAUpdater> MSSAU;
   if (AR.MSSA)

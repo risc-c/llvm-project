@@ -7,8 +7,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "RISCCSubtarget.h"
+#include "RISCCSelectionDAGInfo.h"
 #include "llvm/CodeGen/LibcallLoweringInfo.h"
-#include "llvm/CodeGen/SelectionDAGTargetInfo.h"
 
 using namespace llvm;
 
@@ -32,7 +32,7 @@ RISCCSubtarget::RISCCSubtarget(const Triple &TT, const std::string &CPU,
                                const std::string &FS, const TargetMachine &TM)
     : RISCCGenSubtargetInfo(TT, CPU, CPU, FS),
       InstrInfo(initializeSubtargetDependencies(CPU, FS)), FrameLowering(*this),
-      TLInfo(TM, *this), TSInfo(std::make_unique<SelectionDAGTargetInfo>()) {}
+      TLInfo(TM, *this), TSInfo(std::make_unique<RISCCSelectionDAGInfo>()) {}
 
 RISCCSubtarget::~RISCCSubtarget() = default;
 

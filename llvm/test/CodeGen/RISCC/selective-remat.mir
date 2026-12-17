@@ -7,6 +7,9 @@
 # RUN: sed 's/FRAMEADDR %%stack.0, 0/LDI16 4660/g' %s | llc -x mir -mtriple=riscc -mcpu=full \
 # RUN:   -run-pass=greedy,virtregrewriter -verify-machineinstrs -o - | FileCheck %s --check-prefix=IMM
 
+# RUN: sed 's/define ptr @different_block()/define ptr @different_block() minsize optsize/' %s | llc -x mir \
+# RUN:   -mtriple=riscc -mcpu=full -run-pass=greedy,virtregrewriter -verify-machineinstrs -o - | FileCheck %s --check-prefix=MIN
+
 # All preserved GPRs are occupied. Reconstructing one cheap address after the
 # call removes its store/reload and spill slot. No cheap-as-a-move promise is
 # needed: the final frame address still expands to MOV and possibly ADDI.
@@ -32,12 +35,21 @@
 # CHECK-NEXT: CALL{{(16|32_LITERAL)}} @opaque
 # CHECK-NEXT: $r1 = LD{{(32)?}}
 
-# Do not replicate the address at several uses, or at a different frequency.
+# Do not replicate the address at several uses. Outside minsize, avoid moving
+# a bare local address to a block with a potentially different frequency.
 # CHECK-LABEL: name: repeated_address
 # CHECK: FRAMEADDR{{(32)?}} %stack.0, 0
 # CHECK: CALL{{(16|32_LITERAL)}} @opaque
 # CHECK-NOT: FRAMEADDR
 # CHECK: RETS
+# MIN-LABEL: name: different_block
+# MIN-NOT: type: spill-slot
+# MIN: bb.0:
+# MIN-NOT: FRAMEADDR
+# MIN: CALL16 @opaque
+# MIN: bb.1:
+# MIN: renamable $r1 = FRAMEADDR %stack.0, 0
+# MIN-NEXT: RETS
 # CHECK-LABEL: name: different_block
 # CHECK: FRAMEADDR{{(32)?}} %stack.0, 0
 # CHECK: CALL{{(16|32_LITERAL)}} @opaque

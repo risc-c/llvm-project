@@ -30,7 +30,9 @@
 
 using namespace llvm;
 
-static cl::opt<bool> MinSizeReciprocal("riscc-minsize-reciprocal", cl::Hidden);
+static cl::opt<bool> MinSizeReciprocal(
+    "riscc-minsize-reciprocal", cl::Hidden, cl::init(true),
+    cl::desc("Use MULHU for minsize constant div/rem without a divider"));
 
 static SDValue loadRC32Literal(SDValue Address, const SDLoc &DL,
                                SelectionDAG &DAG) {
@@ -132,8 +134,8 @@ RISCCTargetLowering::RISCCTargetLowering(const TargetMachine &TM,
   setTargetDAGCombine(ISD::STORE);
   setTargetDAGCombine(ISD::ADD);
   setTargetDAGCombine(ISD::SREM);
-  if (MinSizeReciprocal && STI.hasMulhu() && !STI.hasDivu())
-    setTargetDAGCombine(ISD::UDIV);
+  if (useMinSizeReciprocal())
+    setTargetDAGCombine({ISD::SDIV, ISD::UDIV, ISD::UREM});
   setTargetDAGCombine(ISD::MUL);
   setTargetDAGCombine(ISD::AND);
   setTargetDAGCombine(ISD::OR);
@@ -579,20 +581,13 @@ SDValue RISCCTargetLowering::PerformDAGCombine(SDNode *N,
   // Generic DAG combining suppresses reciprocal multiplication at minsize.
   // With native MULHU but no divider the alternative is a libcall, possibly
   // pulling an entire software divider and a link save into the image.
-  if (N->getOpcode() == ISD::UDIV && N->getValueType(0) == VT &&
-      DCI.isBeforeLegalizeOps() &&
-      DAG.getMachineFunction().getFunction().hasMinSize()) {
-    auto *C = dyn_cast<ConstantSDNode>(N->getOperand(1));
-    if (!C || C->isZero() || C->isOpaque() || C->getAPIntValue().isPowerOf2())
-      return {};
-    SmallVector<SDNode *, 8> Built;
-    SDValue Q = BuildUDIV(N, DAG, /*IsAfterLegalization=*/false,
-                          /*IsAfterLegalTypes=*/!DCI.isBeforeLegalize(), Built);
-    if (Q)
-      for (SDNode *Node : Built)
-        DCI.AddToWorklist(Node);
-    return Q;
-  }
+  if ((N->getOpcode() == ISD::SDIV || N->getOpcode() == ISD::UDIV ||
+       N->getOpcode() == ISD::SREM || N->getOpcode() == ISD::UREM) &&
+      N->getValueType(0) == VT && DCI.isBeforeLegalizeOps() &&
+      useMinSizeReciprocal() &&
+      DAG.getMachineFunction().getFunction().hasMinSize())
+    if (SDValue Result = buildConstantDivRem(N, DAG, &DCI))
+      return Result;
 
   if ((N->getOpcode() == ISD::ROTL || N->getOpcode() == ISD::ROTR) &&
       !STI.isNano() && N->getValueType(0) == VT) {
@@ -1451,6 +1446,48 @@ SDValue RISCCTargetLowering::lowerRotateLibCall(SDValue Op,
   return LowerCallTo(CLI).first;
 }
 
+bool RISCCTargetLowering::useMinSizeReciprocal() const {
+  return MinSizeReciprocal && !STI.isNano() && STI.hasMul() && STI.hasMulhu() &&
+         !STI.hasDivu();
+}
+
+SDValue RISCCTargetLowering::buildConstantDivRem(SDNode *N, SelectionDAG &DAG,
+                                                 DAGCombinerInfo *DCI) const {
+  SDValue X = N->getOperand(0), Divisor = N->getOperand(1);
+  auto *C = dyn_cast<ConstantSDNode>(Divisor);
+  if (!C || C->isZero() || C->isOpaque())
+    return {};
+
+  unsigned Op = N->getOpcode();
+  bool Signed = Op == ISD::SDIV || Op == ISD::SREM || Op == ISD::SDIVREM;
+  const APInt &D = C->getAPIntValue();
+  if (D.isPowerOf2() || (Signed && D.isNegatedPowerOf2()))
+    return {};
+
+  // Like DAGCombiner::visitREM, build the quotient from the original operands.
+  // A DIVREM already represents both users, so expand its quotient only once.
+  SmallVector<SDNode *, 8> Built;
+  bool LegalTypes = !DCI || !DCI->isBeforeLegalize();
+  SDValue Q =
+      Signed ? BuildSDIV(N, DAG, /*IsAfterLegalization=*/false, LegalTypes, Built)
+             : BuildUDIV(N, DAG, /*IsAfterLegalization=*/false, LegalTypes, Built);
+  if (!Q)
+    return {};
+  if (DCI)
+    for (SDNode *Node : Built)
+      DCI->AddToWorklist(Node);
+  if (Op == ISD::SDIV || Op == ISD::UDIV)
+    return Q;
+
+  SDLoc DL(N);
+  EVT VT = X.getValueType();
+  SDValue Product = DAG.getNode(ISD::MUL, DL, VT, Q, Divisor);
+  SDValue R = DAG.getNode(ISD::SUB, DL, VT, X, Product);
+  if (Op == ISD::SREM || Op == ISD::UREM)
+    return R;
+  return DAG.getMergeValues({Q, R}, DL);
+}
+
 SDValue RISCCTargetLowering::lowerDivRem(SDValue Op, SelectionDAG &DAG) const {
   bool IsSigned = Op.getOpcode() == ISD::SDIVREM;
   EVT VT = Op.getValueType();
@@ -1484,33 +1521,24 @@ SDValue RISCCTargetLowering::lowerDivRem(SDValue Op, SelectionDAG &DAG) const {
     }
   }
 
-  // Recovering a quotient/remainder pair must not hide a constant divisor
-  // from reciprocal-multiply lowering. Compute the quotient once using
-  // LLVM's generic magic-number expansion, then derive the remainder.
   if (STI.hasMulhu() && VT == STI.getXLenVT()) {
-    if (auto *C = dyn_cast<ConstantSDNode>(Op.getOperand(1));
-        C && !C->isZero()) {
-      SDLoc DL(Op);
-      unsigned DivOpcode = IsSigned ? ISD::SDIV : ISD::UDIV;
-      SDValue Div =
-          DAG.getNode(DivOpcode, DL, VT, Op.getOperand(0), Op.getOperand(1));
-      SmallVector<SDNode *, 8> Created;
-      SDValue Quotient = Div;
-      if (Div.getOpcode() == DivOpcode)
-        Quotient = IsSigned ? BuildSDIV(Div.getNode(), DAG,
-                                        /*IsAfterLegalization=*/false,
-                                        /*IsAfterLegalTypes=*/true, Created)
-                            : BuildUDIV(Div.getNode(), DAG,
-                                        /*IsAfterLegalization=*/false,
-                                        /*IsAfterLegalTypes=*/true, Created);
-      if (Quotient) {
-        SDValue Product =
-            DAG.getNode(ISD::MUL, DL, VT, Quotient, Op.getOperand(1));
-        SDValue Remainder =
-            DAG.getNode(ISD::SUB, DL, VT, Op.getOperand(0), Product);
-        return DAG.getMergeValues({Quotient, Remainder}, DL);
+    if (!IsSigned) {
+      auto *C = dyn_cast<ConstantSDNode>(Op.getOperand(1));
+      if (C && !C->isOpaque() && C->getAPIntValue().isPowerOf2()) {
+        SDLoc DL(Op);
+        SDValue X = Op.getOperand(0);
+        const APInt &D = C->getAPIntValue();
+        SDValue Q = DAG.getNode(ISD::SRL, DL, VT, X,
+                                DAG.getConstant(D.countr_zero(), DL, VT));
+        SDValue R = DAG.getNode(ISD::AND, DL, VT, X,
+                                DAG.getConstant(D - 1, DL, VT));
+        return DAG.getMergeValues({Q, R}, DL);
       }
     }
+    if (!DAG.getMachineFunction().getFunction().hasMinSize() ||
+        useMinSizeReciprocal())
+      if (SDValue Pair = buildConstantDivRem(Op.getNode(), DAG))
+        return Pair;
   }
 
   Type *IntTy = IntegerType::get(*DAG.getContext(), VT.getSizeInBits());

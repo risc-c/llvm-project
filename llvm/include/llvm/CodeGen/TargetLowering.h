@@ -1447,6 +1447,13 @@ public:
                                       uint64_t Range, ProfileSummaryInfo *PSI,
                                       BlockFrequencyInfo *BFI) const;
 
+  /// Prefer a balanced tree over a linear chain for a minsize switch made
+  /// entirely of singleton comparisons. Low and High are signed extrema.
+  virtual bool shouldSplitSwitchForMinSize(unsigned NumCases, const APInt &Low,
+                                           const APInt &High) const {
+    return false;
+  }
+
   /// Returns preferred type for switch condition.
   virtual MVT getPreferredSwitchConditionType(LLVMContext &Context,
                                               EVT ConditionVT) const;

@@ -34,6 +34,7 @@ add_llvm_target(RISCCCodeGen
   RISCCMachineOptimize.cpp
   RISCCRegisterInfo.cpp
   RISCCSRegAllocator.cpp
+  RISCCSelectionDAGInfo.cpp
   RISCCSubtarget.cpp
   RISCCTargetMachine.cpp
 
