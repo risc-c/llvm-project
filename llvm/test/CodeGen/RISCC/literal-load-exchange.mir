@@ -1,0 +1,36 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=postmisched -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed 's/$r1 = OR32/$r2 = OR32/; s/implicit $r1/implicit $r2/' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s
+# RUN: sed 's/implicit $r1/implicit $r1, implicit $r3/' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/XOR32 $r1, renamable/XOR32 $r1,/' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/) {/) optsize {/' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
+
+# The old r2 is still needed by SUB. Exchange the literals rather than
+# moving the second definition of r2 across it.
+# CHECK: $r3 = LDPC %const.1
+# CHECK-NEXT: $r1 = SUB32 {{.*}}$r2
+# CHECK-NEXT: $r2 = LDPC %const.0
+# CHECK-NEXT: $r1 = XOR32 {{.*}}$r3
+# CHECK-NEXT: $r{{[12]}} = OR32 {{.*}}$r2
+# KEEP: $r3 = LDPC %const.0
+# KEEP: $r2 = LDPC %const.1
+--- |
+  define void @combine() { ret void }
+...
+---
+name: combine
+tracksRegLiveness: true
+constants:
+  - { id: 0, value: 'i32 21773', alignment: 4 }
+  - { id: 1, value: 'i32 39851', alignment: 4 }
+body: |
+  bb.0:
+    liveins: $r0, $r2, $r4, $r5, $r6
+    $r1 = LD32 $r0, 0 :: (load (s32))
+    renamable $r3 = LDPC %const.0 :: (load (s32) from constant-pool)
+    $r1 = SUB32 $r1, $r2
+    renamable $r2 = LDPC %const.1 :: (load (s32) from constant-pool)
+    $r1 = XOR32 $r1, renamable $r2
+    $r1 = OR32 $r1, renamable $r3
+    RETS implicit $s3, implicit $r1, implicit $r0, implicit $r4, implicit $r5, implicit $r6
+...

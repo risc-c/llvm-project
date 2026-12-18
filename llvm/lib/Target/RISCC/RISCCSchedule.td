@@ -23,9 +23,22 @@ def WriteRISCCLoad : SchedWrite;
 def WriteRISCCMul : SchedWrite;
 def WriteRISCCMulhu : SchedWrite;
 
+// Only the MachineInstr model knows the preceding instruction and taken
+// edge. A standalone opcode (including MC analysis) costs one issue slot.
+def WriteRISCCFolded : SchedWrite;
+def RISCCFoldPred : SchedPredicate<[{RISCCInstrInfo::isFoldedTransfer(*MI)}]>;
+def WriteRISCCTransfer : SchedWriteVariant<[
+  SchedVar<RISCCFoldPred, [WriteRISCCFolded]>,
+  SchedVar<NoSchedPred, [WriteRISCCALU]>
+]>;
+
 let SchedModel = RISCCSchedModel in {
   def RISCCPipe : ProcResource<1>;
   def : WriteRes<WriteRISCCALU, [RISCCPipe]>;
+  def : WriteRes<WriteRISCCFolded, []> {
+    let Latency = 0;
+    let NumMicroOps = 0;
+  }
   def : WriteRes<WriteRISCCLoad, [RISCCPipe]> { let Latency = 2; }
   // Operand capture, DSP multiplication, then sum/writeback. Execute is
   // occupied throughout: this is not a pipelined multiplier that can overlap

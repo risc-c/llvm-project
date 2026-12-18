@@ -12,6 +12,17 @@ let SchedModel = RISCCSchedModel in {
 def : InstRW<[WriteRISCCLoad],
              (instregex "^(LD|LD32|LDX|LDX32|LDB|LDB32|LDBS|LDBS32|LDH|LDHS|LDPC|LDPC_BRANCH)$")>;
 def : InstRW<[WriteRISCCMul], (instregex "^(MUL|MUL32)$")>;
+// TAIL16 expands to link-free JMPL. JALZ, linking JALL and indirect
+// transfers must still issue even when their target is predicted.
+def : InstRW<[WriteRISCCTransfer],
+             (instregex "^(BEQZ|BNEZ|BLTZ|BGEZ|JMP8|JMP16|TAIL16|LINK_S7_TAIL16)$")>;
+// Model the sequences before linker relaxation. A literal call issues LDPC,
+// waits for R0, then issues JALR. An explicit JALZ is one ordinary issue.
+def : InstRW<[WriteSequence<[WriteRISCCALU], 3>],
+             (instregex "^(LINK_S7_)?(CALL|TAIL)(32_LITERAL|_MIN)$")>;
+// Inline stack adjustment, four saves/restores, and a return for POP.
+def : InstRW<[WriteSequence<[WriteRISCCALU], 5>], (instregex "^RELAX_PUSH$")>;
+def : InstRW<[WriteSequence<[WriteRISCCALU], 6>], (instregex "^RELAX_POP$")>;
 }
 
 def : MnemonicAlias<"ldi8", "ldi">;

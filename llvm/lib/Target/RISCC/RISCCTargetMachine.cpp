@@ -22,6 +22,7 @@
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/ProfDataUtils.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -122,6 +123,36 @@ class RISCCTTIImpl final : public BasicTTIImpl {
   unsigned NativeBits;
   const RISCCSubtarget *ST;
   bool UseShiftHelper;
+  bool BranchFold;
+
+  bool isFoldedBranch(const Instruction &I) const {
+    if (!BranchFold || !isa<CondBrInst, UncondBrInst>(I) || !I.getParent())
+      return false;
+    const Instruction *Prev = I.getPrevNode();
+    if (!Prev || isa<PHINode, CallBase, LoadInst>(Prev))
+      return false;
+    if (isa<UncondBrInst>(I))
+      return true;
+
+    // Before block placement only a conditional self-edge has a known
+    // taken direction. Honor explicit weights over the usual loop bias.
+    const auto &Br = cast<CondBrInst>(I);
+    bool TrueBackedge = Br.getSuccessor(0) == Br.getParent();
+    if (Br.getMetadata(LLVMContext::MD_unpredictable) ||
+        (!TrueBackedge && Br.getSuccessor(1) != Br.getParent()))
+      return false;
+    uint64_t T, F;
+    if (extractBranchWeights(Br, T, F) &&
+        (TrueBackedge ? T <= 3 * F : F <= 3 * T))
+      return false;
+    // A native load tested directly against zero can end up in R0 with
+    // no intervening compare to host the fold.
+    if (auto *Cmp = dyn_cast<ICmpInst>(Br.getCondition()))
+      if (auto *C = dyn_cast<Constant>(Cmp->getOperand(1));
+          C && C->isNullValue() && isa<LoadInst>(Cmp->getOperand(0)))
+        return false;
+    return true;
+  }
 
   InstructionCost getNativeExecutionCost(unsigned Opcode,
                                          TTI::TargetCostKind CostKind) const {
@@ -227,7 +258,34 @@ public:
         UseShiftHelper(ST->isRC32() ||
                        (TM->getOptLevel() != CodeGenOptLevel::None &&
                         !F.hasOptNone() && !F.hasOptSize()) ||
-                       (!ST->hasWideShift() && F.hasMinSize())) {}
+                       (!ST->hasWideShift() && F.hasMinSize())),
+        BranchFold(ST->tuneBranchFold(F)) {}
+
+  InstructionCost getBranchMispredictPenalty() const override {
+    if (BranchFold)
+      return ST->getSchedModel().MispredictPenalty;
+    return BasicTTIImpl::getBranchMispredictPenalty();
+  }
+
+  InstructionCost getCFInstrCost(unsigned Opcode, TTI::TargetCostKind CostKind,
+                                 const Instruction *I = nullptr) const override {
+    if ((CostKind == TTI::TCK_RecipThroughput || CostKind == TTI::TCK_Latency) &&
+        I && isFoldedBranch(*I))
+      return 0;
+    return BasicTTIImpl::getCFInstrCost(Opcode, CostKind, I);
+  }
+
+  void getUnrollingPreferences(Loop *L, ScalarEvolution &SE,
+                               TTI::UnrollingPreferences &UP,
+                               OptimizationRemarkEmitter *ORE) const override {
+    BasicTTIImpl::getUnrollingPreferences(L, SE, UP, ORE);
+    // A warm taken backedge skips the branch, not its comparison. For size
+    // both instructions still occupy space in the image.
+    if (!OptimizeForSize && L->getNumBlocks() == 1 &&
+        isa<CondBrInst>(L->getHeader()->getTerminator()) &&
+        isFoldedBranch(*L->getHeader()->getTerminator()))
+      UP.BEInsns = 1;
+  }
 
   unsigned getNumberOfRegisters(unsigned ClassID) const override {
     // The compact ALU bank has eight registers, including the stack pointer.

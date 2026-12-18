@@ -48,6 +48,16 @@ void RISCCTargetInfo::fillValidCPUList(
   Values.emplace_back("full");
 }
 
+bool RISCCTargetInfo::isValidTuneCPUName(StringRef Name) const {
+  return Name == "generic" || Name == "branch-fold";
+}
+
+void RISCCTargetInfo::fillValidTuneCPUList(
+    SmallVectorImpl<StringRef> &Values) const {
+  Values.emplace_back("generic");
+  Values.emplace_back("branch-fold");
+}
+
 bool RISCCTargetInfo::setCPU(StringRef Name) {
   if (!isValidCPUName(Name))
     return false;

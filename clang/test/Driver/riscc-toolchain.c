@@ -37,6 +37,12 @@
 // RUN: %clang -### --target=riscc-none-elf -c %s 2>&1 | \
 // RUN:   FileCheck %s --check-prefix=DEFAULT --implicit-check-not='"+adds"' --implicit-check-not='"+vsh"' \
 // RUN:     --implicit-check-not='"+jalz"' --implicit-check-not='"-jalz"'
+// RUN: %clang -### --target=riscc-none-elf -mcpu=min -mtune=generic -mtune=branch-fold -c %s 2>&1 | \
+// RUN:   FileCheck %s --check-prefix=TUNE --implicit-check-not='"generic"'
+// RUN: not %clang --target=riscc-none-elf -mtune= -fsyntax-only %s 2>&1 | \
+// RUN:   FileCheck %s --check-prefix=EMPTY-TUNE
+// RUN: not %clang --target=riscc-none-elf -mtune=full -fsyntax-only %s 2>&1 | \
+// RUN:   FileCheck %s --check-prefix=INVALID-TUNE
 // RUN: not %clang --target=riscc-none-elf -mcpu=invalid -c %s -o %t.o 2>&1 | \
 // RUN:   FileCheck %s --check-prefix=INVALID-CPU
 // RUN: not %clang --target=riscc-none-elf -mcpu=min -mmulhu -c %s -o %t.o 2>&1 | \
@@ -100,6 +106,11 @@
 // DEFAULT: "-cc1"
 // DEFAULT-SAME: "-target-cpu" "full"
 
+// TUNE: "-target-cpu" "min"
+// TUNE-SAME: "-tune-cpu" "branch-fold"
+// EMPTY-TUNE: error: invalid value '' in '-mtune='
+// INVALID-TUNE: error: unknown target CPU 'full'
+// INVALID-TUNE-NEXT: note: valid target CPU values are: generic, branch-fold
 // INVALID-CPU: error: unknown target CPU 'invalid'
 // INVALID-CPU-NEXT: note: valid target CPU values are: nano, min, sys, full
 // RC32-NANO: error: invalid feature combination: rc32 has no Nano profile

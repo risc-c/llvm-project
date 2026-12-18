@@ -2,6 +2,8 @@
 # RUN: llc -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs %s -o - | FileCheck %s
 # RUN: sed -E 's/\b(MOV|LDB|ADDI|ADD|MUL)\b/\132/g' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s
 # RUN: llc -O2 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=KEEP
+# RUN: llc -O3 -mtriple=riscc -mcpu=full -mtune=branch-fold -run-pass=riscc-return-optimize -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=KEEP
+# RUN: sed 's/0x70000000/0x78000000/;s/0x10000000/0x08000000/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -mtune=branch-fold -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s
 # RUN: sed 's/) {/) optsize {/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
 # RUN: sed 's/loop.hint/llvm.loop.unroll.disable/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
 # RUN: sed 's/(load/(volatile load/' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
@@ -12,6 +14,7 @@
 
 # RUN: sed 's/^    $r0 = MOV $r5/    $r0 = LDI 24/' %s > %t.mir
 # RUN: llc -O2 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs %t.mir -o - | FileCheck %s --check-prefix=FIXED
+# RUN: llc -O2 -mtriple=riscc -mcpu=full -mtune=branch-fold -run-pass=riscc-return-optimize -verify-machineinstrs %t.mir -o - | FileCheck %s --check-prefix=FIXED
 # RUN: sed 's/) {/) optsize {/' %t.mir | llc -x mir -O3 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
 # RUN: sed 's/loop.hint/llvm.loop.unroll.disable/' %t.mir | llc -x mir -O2 -mtriple=riscc -mcpu=full -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=KEEP
 # RUN: sed -E 's/^    \$r0 = MOV \$r5/    $r0 = LDI 16/; s/\b(LDI|LDB|ADDI|ADD|MUL)\b/\132/g' %s | llc -x mir -O3 -mtriple=riscc -mcpu=full -mattr=+rc32 -run-pass=riscc-return-optimize -verify-machineinstrs -o - | FileCheck %s --check-prefix=FIXED

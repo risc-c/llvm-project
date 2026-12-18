@@ -53,6 +53,7 @@ public:
   bool hasAdds() const { return HasAdds && !IsNano; }
   bool hasVsh() const { return HasVsh && !IsNano; }
   bool hasDivu() const { return HasDivu; }
+  bool tuneBranchFold(const Function &F) const;
   bool isNano() const { return IsNano; }
   bool isRC32() const { return IsRC32; }
   MCRegister getStackPointer() const { return IsNano ? RISCC::R6 : RISCC::R7; }
@@ -79,6 +80,8 @@ public:
   }
   const SelectionDAGTargetInfo *getSelectionDAGInfo() const override;
   bool enableMachineScheduler() const override { return !IsNano; }
+  void adjustSchedDependency(SUnit *Def, int DefOpIdx, SUnit *Use, int UseOpIdx,
+                             SDep &Dep, const TargetSchedModel *) const override;
   bool useAA() const override { return true; }
   void initLibcallLoweringInfo(LibcallLoweringInfo &Info) const override;
 };

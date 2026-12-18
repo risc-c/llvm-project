@@ -1,0 +1,45 @@
+# REQUIRES: riscc-registered-target
+# RUN: llc -mtriple=riscc -mcpu=full -run-pass=postmisched -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=BASE
+# RUN: llc -mtriple=riscc -mcpu=full -mtune=branch-fold -run-pass=postmisched -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: sed 's/\bLD\b/LD32/g;s/s16/s32/g' %s | llc -x mir -mtriple=riscc -mcpu=full -mattr=+rc32 -mtune=branch-fold -run-pass=postmisched -verify-machineinstrs -o - | FileCheck %s
+
+# Break the tie between independent loads in favor of the branch condition.
+# BASE-LABEL: name: independent
+# BASE: $r4 = LD $r3
+# BASE-NEXT: $r0 = LD $r1
+# BASE-NEXT: BNEZ
+# CHECK-LABEL: name: independent
+# CHECK: $r0 = LD{{(32)?}} $r1
+# CHECK-NEXT: $r4 = LD{{(32)?}} $r3
+# CHECK-NEXT: BNEZ
+---
+name: independent
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r1, $r3, $s3
+    $r4 = LD $r3, 0 :: (load (s16))
+    $r0 = LD $r1, 0 :: (load (s16))
+    BNEZ %bb.0, implicit $r0
+  bb.1:
+    liveins: $s3, $r4
+    RETS implicit $s3, implicit $r4
+...
+# No independent work: don't insert a filler or reorder dependent loads.
+# CHECK-LABEL: name: dependent
+# CHECK: $r2 = LD{{(32)?}} $r5
+# CHECK-NEXT: $r0 = LD{{(32)?}} {{.*}}$r2
+# CHECK-NEXT: BEQZ
+---
+name: dependent
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r5, $s3
+    $r2 = LD $r5, 0 :: (load (s16))
+    $r0 = LD $r2, 0 :: (load (s16))
+    BEQZ %bb.0, implicit $r0
+  bb.1:
+    liveins: $s3
+    RETS implicit $s3
+...

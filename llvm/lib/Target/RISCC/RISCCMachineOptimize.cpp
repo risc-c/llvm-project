@@ -31,6 +31,7 @@
 #include "llvm/CodeGen/MachineLoopInfo.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/PseudoSourceValue.h"
+#include "llvm/CodeGen/TargetSchedule.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/InitializePasses.h"
@@ -3255,6 +3256,8 @@ static bool pairCountedReductions(MachineFunction &MF) {
     SmallVector<MachineInstr *, 8> Body;
   };
   SmallVector<Candidate, 2> Candidates;
+  TargetSchedModel Schedule;
+  Schedule.init(&STI);
   for (MachineBasicBlock &Loop : MF) {
     auto *Entry = Loop.getPrevNode();
     // Reserve room for the worst case: five setup instructions minus the
@@ -3280,7 +3283,12 @@ static bool pairCountedReductions(MachineFunction &MF) {
       if (MI.getOpcode() == Load && Src.isImm() && !Src.getTargetFlags() &&
           Src.getImm() >= 8 && !(Src.getImm() & 1))
         Count = &MI;
-      if (Aggressive && MI.getOpcode() == Mov && !Src.isUndef()) {
+      // A folded backedge saves only the decrement. Require twice as many
+      // trips to pay for parity dispatch, but not for a known even count.
+      if (Aggressive && MI.getOpcode() == Mov && !Src.isUndef() &&
+          (Schedule.getNumMicroOps(&Br) ||
+           MachineBranchProbabilityInfo().getEdgeProbability(&Loop, &Loop) >=
+               BranchProbability(15, 16))) {
         Register N = Src.getReg();
         if (N != RISCC::R0 && N != RISCC::R7 &&
             std::none_of(std::next(MI.getIterator()), Entry->instr_end(),
@@ -4191,6 +4199,82 @@ static bool foldPlacedBranches(MachineFunction &MF) {
   return Changed;
 }
 
+// Put a hot loop continuation on the taken edge without introducing a jump.
+// Move the loop body into a fallthrough gap before the test or its
+// preheader. No new edge or BTB slot is needed.
+static bool rotateFoldedLoops(MachineFunction &MF) {
+  const auto &ST = MF.getSubtarget<RISCCSubtarget>();
+  if (!ST.tuneBranchFold(MF.getFunction()) || MF.hasBBSections())
+    return false;
+  const auto &TII = *ST.getInstrInfo();
+  bool Changed = false;
+  auto CanDropJump = [&](const MachineInstr &J, const MachineBasicBlock *To) {
+    return J.getOpcode() == RISCC::JMP8 && !J.isBundled() &&
+           !J.getPreInstrSymbol() && !J.getPostInstrSymbol() &&
+           TII.getBranchDestBlock(J) == To;
+  };
+  for (auto &Head : MF) {
+    auto *Body = Head.getNextNode();
+    auto Br = Head.getFirstTerminator();
+    if (!Body || Head.succ_size() != 2 || Br == Head.end() ||
+        std::next(Br) != Head.end() ||
+        !TII.isConditionalBranchOpcode(Br->getOpcode()) ||
+        !TII.isFoldedTransfer(*Br, Body))
+      continue;
+    auto *Exit = TII.getBranchDestBlock(*Br);
+    if (!Exit || !Head.isSuccessor(Exit))
+      continue;
+    auto *Last = Exit->getPrevNode();
+    if (!Last || Last->empty() || !Last->back().isBarrier())
+      continue;
+    auto *Insert = &Head;
+    if (auto *Prev = Head.getPrevNode(); Prev && Prev->canFallThrough())
+      Insert = Prev;
+    auto *Before = Insert->getPrevNode();
+    // Do not insert into a conditional skip over a long jump: that pair
+    // can already share one prediction on implementations with chaining.
+    if (!Before || Before->empty() || !Before->back().isBarrier() ||
+        Before->back().getOpcode() == RISCC::JMP16)
+      continue;
+
+    // For a more distant latch, require a concrete saving on entry. Only
+    // move one continuous fallthrough chain, not unrelated adjacent blocks.
+    if (!Body->isSuccessor(&Head) && !CanDropJump(Before->back(), Body))
+      continue;
+    auto Fits = [&]() {
+      int64_t Bytes = 0;
+      bool Backedge = false;
+      for (auto *BB = Insert; BB != Exit; BB = BB->getNextNode()) {
+        if (!BB || BB->isEHPad() || BB->hasAddressTaken() ||
+            BB->isInlineAsmBrIndirectTarget() || BB->getAlignment() > Align(2) ||
+            (BB != Last && !BB->canFallThrough()))
+          return false;
+        if (BB != Insert && BB != &Head && BB->isSuccessor(&Head))
+          Backedge = true;
+        for (auto &MI : *BB) {
+          if (MI.isCFIInstruction() || MI.isInlineAsm() || MI.isBundled())
+            return false;
+          Bytes += TII.getInstSizeInBytes(MI);
+        }
+        if (!TII.isBranchOffsetInRange(Br->getOpcode(), 2 - Bytes))
+          return false;
+      }
+      return Backedge;
+    };
+    if (!Fits())
+      continue;
+
+    Br->setDesc(TII.get(TII.getOppositeBranchOpcode(Br->getOpcode())));
+    Br->getOperand(0).setMBB(Body);
+    MF.splice(Insert->getIterator(), Body->getIterator(), Exit->getIterator());
+    for (auto *BB : {Before, Last})
+      if (CanDropJump(BB->back(), BB->getNextNode()))
+        BB->back().eraseFromParent();
+    Changed = true;
+  }
+  return Changed;
+}
+
 static bool optimizeLateTransfers(MachineFunction &MF) {
   bool Changed = MF.getFunction().hasOptSize() && coalesceRISCCLocalCopies(MF);
   Changed |= removeSignBranchShifts(MF);
@@ -4203,6 +4287,7 @@ static bool optimizeLateTransfers(MachineFunction &MF) {
           MachineFunctionProperties::Property::TracksLiveness)) {
     Changed |= splitPointerUpdates(MF);
     Changed |= foldPlacedBranches(MF);
+    Changed |= rotateFoldedLoops(MF);
   }
   Changed |= foldRISCCResultCopies(MF);
   Changed |= consumeBeforeSpill(MF);

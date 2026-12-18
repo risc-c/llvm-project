@@ -8,6 +8,19 @@
 ; RUN: llc -mtriple=riscc -mcpu=min -filetype=obj -o - < %s | llvm-readobj -r - | FileCheck %s --check-prefix=FRAME
 ; RUN: llc -mtriple=riscc -mcpu=nano -filetype=obj -o - < %s | llvm-readobj -r - | FileCheck %s --check-prefix=NANO-REL --implicit-check-not=R_RISCC_RELAX_FRAME
 ;
+; RUN: llc -mtriple=riscc -mcpu=full -mattr=+rc32 -mtune=branch-fold -asm-print-latency < %s | FileCheck %s --check-prefix=ISSUE
+;
+; Pre-link costs: explicit JALZ still issues once, the LDPC/JALR pair
+; includes a load-use stall, and the two frame regions are still inline.
+; ISSUE-LABEL: caller:
+; ISSUE: jalz near
+; ISSUE-NOT: Latency: 3
+; ISSUE: R_RISCC_RELAX_CALL, {{.*}}Latency: 3
+; ISSUE-LABEL: stacked:
+; ISSUE: Latency: 5
+; ISSUE: Latency: 3
+; ISSUE: Latency: 6
+;
 ; FRAME: R_RISCC_RELAX_FRAME __riscc_frame_push
 ; FRAME: R_RISCC_RELAX_FRAME __riscc_frame_pop
 ; NANO-REL: R_RISCC_JALZ8

@@ -34,6 +34,8 @@ public:
   unsigned getTailMergeSize(const MachineFunction &) const override;
   bool enableSizeAwareBlockPlacement(const MachineFunction &) const override;
   static bool isConditionalBranchOpcode(unsigned Opcode);
+  static bool isFoldedTransfer(const MachineInstr &MI,
+                               const MachineBasicBlock *Taken = nullptr);
   static unsigned getOppositeBranchOpcode(unsigned Opcode);
   void materializeImmediate(MachineBasicBlock &, MachineBasicBlock::iterator,
                             const DebugLoc &, Register, int64_t,

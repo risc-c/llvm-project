@@ -9,6 +9,8 @@
 #include "RISCCSubtarget.h"
 #include "RISCCSelectionDAGInfo.h"
 #include "llvm/CodeGen/LibcallLoweringInfo.h"
+#include "llvm/CodeGen/TargetSchedule.h"
+#include "llvm/IR/Function.h"
 
 using namespace llvm;
 
@@ -35,6 +37,11 @@ RISCCSubtarget::RISCCSubtarget(const Triple &TT, const std::string &CPU,
       TLInfo(TM, *this), TSInfo(std::make_unique<RISCCSelectionDAGInfo>()) {}
 
 RISCCSubtarget::~RISCCSubtarget() = default;
+
+bool RISCCSubtarget::tuneBranchFold(const Function &F) const {
+  return !IsNano &&
+         F.getFnAttribute("tune-cpu").getValueAsString() == "branch-fold";
+}
 
 const RISCCRegisterInfo *RISCCSubtarget::getRegisterInfo() const {
   return &InstrInfo.getRegisterInfo();

@@ -23,6 +23,18 @@
 
 using namespace llvm;
 
+void RISCCSubtarget::adjustSchedDependency(SUnit *Def, int, SUnit *Use, int,
+                                          SDep &Dep,
+                                          const TargetSchedModel *) const {
+  // An adjacent load into R0 both stalls the consumer and prevents folding.
+  // Give this edge an extra cycle of priority, not a mandatory delay slot.
+  if (Dep.getKind() == SDep::Data && Dep.getReg() == RISCC::R0 &&
+      Use->getInstr() && Use->getInstr()->isConditionalBranch() &&
+      Def->getInstr()->mayLoad() &&
+      tuneBranchFold(Def->getInstr()->getMF()->getFunction()))
+    Dep.setLatency(Dep.getLatency() + 1);
+}
+
 namespace {
 // Recognize a small closed diamond, including a direct edge to its join.
 // Unique predecessors prevent removing work needed by an outside path.
@@ -413,6 +425,63 @@ static bool chainLoadAddresses(MachineBasicBlock &BB,
   return Changed;
 }
 
+// Register reuse can pin a literal load immediately before its use.
+// If two literals are consumed in reverse order, exchange their values
+// without changing the register occupied by either load slot.
+static bool exchangeLiterals(MachineBasicBlock::iterator Last,
+                             const LivePhysRegs &Live,
+                             function_ref<bool(const MachineInstr &)> Plain) {
+  auto &BB = *Last->getParent();
+  const auto &TRI = *BB.getParent()->getSubtarget().getRegisterInfo();
+  auto Literal = [&](const MachineInstr &I) {
+    return I.getOpcode() == RISCC::LDPC && I.getOperand(1).isCPI() &&
+           I.getOperand(0).isRenamable() && I.getOperand(0).getReg() != RISCC::R7 &&
+           Plain(I);
+  };
+  auto SingleUse = [](MachineInstr &I, Register R) -> MachineOperand * {
+    MachineOperand *Use = nullptr;
+    for (auto &MO : I.uses())
+      if (MO.isReg() && MO.getReg() == R) {
+        if (Use || MO.isTied() || !MO.isRenamable())
+          return nullptr;
+        Use = &MO;
+      }
+    return Use;
+  };
+  if (Last == BB.begin() || std::prev(Last) == BB.begin())
+    return false;
+  auto Use = std::prev(Last), Late = std::prev(Use);
+  if (!Literal(*Late) || !Plain(*Use) || !Plain(*Last))
+    return false;
+  Register B = Late->getOperand(0).getReg();
+  auto *UB = SingleUse(*Use, B);
+  if (!UB || Use->modifiesRegister(B, &TRI) || Last->readsRegister(B, &TRI) ||
+      (Live.contains(B) && !Last->modifiesRegister(B, &TRI)))
+    return false;
+  auto Early = Late;
+  for (unsigned N = 0; Early != BB.begin() && N < 6; ++N) {
+    if (!Plain(*--Early) || Early->mayStore())
+      break;
+    if (!Literal(*Early))
+      continue;
+    Register A = Early->getOperand(0).getReg();
+    auto *UA = SingleUse(*Last, A);
+    if (!UA || (Live.contains(A) && !Last->modifiesRegister(A, &TRI)) ||
+        std::any_of(std::next(Early), Last, [&](const MachineInstr &I) {
+          return I.readsRegister(A, &TRI) || I.modifiesRegister(A, &TRI);
+        }))
+      continue;
+    BB.splice(Early, &BB, Late);
+    BB.splice(Use, &BB, Early);
+    Early->getOperand(0).setReg(B);
+    Late->getOperand(0).setReg(A);
+    UA->setReg(B);
+    UB->setReg(A);
+    return true;
+  }
+  return false;
+}
+
 // Look for two exposed load latencies after normal scheduling. Moving a
 // later load or S-register read into the first gap may require renaming
 // the earlier, short-lived value that shares its destination. Keep the
@@ -454,7 +523,10 @@ static void fillLoadGaps(MachineBasicBlock &BB, BatchAAResults *AA) {
   LivePhysRegs Live(TRI);
   Live.addLiveOuts(BB);
   for (auto First = BB.end(); First != BB.begin();) {
-    Live.stepBackward(*--First);
+    --First;
+    if (STI.isRC32())
+      Changed |= exchangeLiterals(First, Live, Plain);
+    Live.stepBackward(*First);
     if (!First->mayLoad() || !Plain(*First) || !Gap(First))
       continue;
     Register D = First->getOperand(0).getReg();

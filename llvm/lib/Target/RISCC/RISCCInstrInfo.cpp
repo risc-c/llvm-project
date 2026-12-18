@@ -12,6 +12,7 @@
 #include "RISCCMatInt.h"
 #include "RISCCSubtarget.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/CodeGen/MachineBranchProbabilityInfo.h"
 #include "llvm/CodeGen/MachineConstantPool.h"
 #include "llvm/CodeGen/MachineDominators.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -673,6 +674,42 @@ void RISCCInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
 bool RISCCInstrInfo::isConditionalBranchOpcode(unsigned Opcode) {
   return Opcode == RISCC::BEQZ || Opcode == RISCC::BNEZ ||
          Opcode == RISCC::BLTZ || Opcode == RISCC::BGEZ;
+}
+
+// Layout can price a proposed taken edge before reversing a condition.
+// The scheduling model uses the actual target of a link-free transfer.
+bool RISCCInstrInfo::isFoldedTransfer(const MachineInstr &MI,
+                                      const MachineBasicBlock *Taken) {
+  const auto *BB = MI.getParent();
+  if (!BB || !BB->getParent() || MI.isBundled())
+    return false;
+  const MachineFunction &MF = *BB->getParent();
+  const auto &ST = MF.getSubtarget<RISCCSubtarget>();
+  if (!ST.tuneBranchFold(MF.getFunction()))
+    return false;
+
+  const MachineInstr *Prev = MI.getPrevNode();
+  while (Prev && Prev->isMetaInstruction())
+    Prev = Prev->getPrevNode();
+  if (!Prev || Prev->isBundled() || Prev->isTerminator() || Prev->isCall() ||
+      Prev->isInlineAsm() || Prev->hasUnmodeledSideEffects() ||
+      Prev->getOpcode() == RISCC::CONSTPOOL_ENTRY ||
+      Prev->getOpcode() == RISCC::CLI || Prev->getOpcode() == RISCC::STI ||
+      (Prev->mayLoad() &&
+       Prev->modifiesRegister(RISCC::R0, ST.getRegisterInfo())))
+    return false;
+  if (!MI.isConditionalBranch())
+    return true;
+
+  // A warm hit costs zero; a wrong fold costs two clocks. Round down to
+  // zero only when the expected cost is below half an issue slot.
+  if (!MI.getOperand(0).isMBB() || !BB->hasSuccessorProbabilities())
+    return false;
+  if (!Taken)
+    Taken = MI.getOperand(0).getMBB();
+  return BB->isSuccessor(Taken) &&
+         MachineBranchProbabilityInfo().getEdgeProbability(BB, Taken) >
+             BranchProbability(3, 4);
 }
 
 unsigned RISCCInstrInfo::getOppositeBranchOpcode(unsigned Opcode) {

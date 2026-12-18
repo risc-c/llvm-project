@@ -94,6 +94,8 @@ public:
                             DiagnosticsEngine &Diags) override;
   bool isValidCPUName(StringRef Name) const override;
   void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
+  bool isValidTuneCPUName(StringRef Name) const override;
+  void fillValidTuneCPUList(SmallVectorImpl<StringRef> &Values) const override;
   bool setCPU(StringRef Name) override;
 
   ArrayRef<const char *> getGCCRegNames() const override;

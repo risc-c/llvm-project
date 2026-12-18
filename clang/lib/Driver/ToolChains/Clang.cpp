@@ -1584,6 +1584,18 @@ void Clang::RenderTargetOptions(const llvm::Triple &EffectiveTriple,
     AddPPCTargetArgs(Args, CmdArgs);
     break;
 
+  case llvm::Triple::riscc:
+    if (const Arg *A = Args.getLastArg(options::OPT_mtune_EQ)) {
+      if (StringRef(A->getValue()).empty()) {
+        TC.getDriver().Diag(diag::err_drv_invalid_value)
+            << A->getAsString(Args) << A->getValue();
+        break;
+      }
+      CmdArgs.push_back("-tune-cpu");
+      CmdArgs.push_back(A->getValue());
+    }
+    break;
+
   case llvm::Triple::riscv32:
   case llvm::Triple::riscv64:
   case llvm::Triple::riscv32be:
